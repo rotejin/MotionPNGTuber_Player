@@ -13,6 +13,12 @@ All notable changes to this project are recorded here.
 
 Pressing "マイクを開始" again while the browser was still asking for microphone access opened a second microphone stream, and the first one kept recording even after "マイク停止". A second start while starting is now ignored (the button is also disabled at once), and calling `stop()` while starting no longer leaves a stream behind. Stopping the microphone while talking now closes the mouth. Added microphone start/stop checks (`tests/audio_capture_checks.mjs`, node only) and run them in CI.
 
+### 変更 / Changed
+
+- 同梱のサンプル（`assets/assets14`・`assets/assets23`）のライセンスを、MIT No Attribution（MIT-0）にした（`assets/LICENSE`）。README の「MIT License で、クレジットの表記なしで使える」は、MIT License の「著作権表示と許諾表示を残す」条件と食い違っていた。MIT-0 は、その条件だけを外した MIT License で、書いてきた「クレジットの表記なしで、自由に使える」と合う。プログラムは、今までどおり MIT License。
+
+The bundled samples are now under the MIT No Attribution License (MIT-0, `assets/LICENSE`). The README said they were MIT-licensed yet usable without credit, which contradicted the MIT notice requirement; MIT-0 is MIT without that requirement. The code stays under the MIT License.
+
 ## [1.0.0] - 2026-11-28
 
 最初のリリースです。 / First release.
