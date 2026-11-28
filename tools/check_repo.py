@@ -168,12 +168,17 @@ class Checker:
         directives = {}
         for part in content.split(";"):
             words = part.split()
-            if words:
-                directives[words[0].lower()] = words[1:]
-        for name, sources in directives.items():
-            for source in sources:
+            if not words:
+                continue
+            name = words[0].lower()
+            # 同じ指定が 2 回ある時も、全部の許可の先を見る（ブラウザは最初の物を使うので、後の物だけを見ると見逃す）
+            for source in words[1:]:
                 if source.lower() not in CSP_ALLOWED_SOURCES:
                     self.problem(PAGE + ": CSP の " + name + " に、許可しない先があります: " + source)
+            if name in directives:
+                self.problem(PAGE + ": CSP に " + name + " が 2 回あります（ブラウザは最初の物だけを使います）")
+                continue
+            directives[name] = words[1:]
         for name, source in CSP_REQUIRED.items():
             if directives.get(name) != [source]:
                 self.problem(PAGE + ": CSP に「" + name + " " + source + "」がありません")

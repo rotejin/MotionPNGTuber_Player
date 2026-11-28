@@ -193,6 +193,9 @@ class CheckRepoTest(unittest.TestCase):
             ("何でも許す", csp.replace("img-src 'self' blob:", "img-src *"), "許可しない先があります: *"),
             ("eval を許す", csp.replace("script-src 'self' 'unsafe-inline'", "script-src 'self' 'unsafe-inline' 'unsafe-eval'"), "'unsafe-eval'"),
             ("default-src が無い", csp.replace("default-src 'self'; ", ""), "default-src 'self'"),
+            # ブラウザは最初の connect-src を使う（後の 'self' で上書きされない）
+            ("同じ指定が 2 回（前に外の先）", csp.replace("connect-src 'self'", "connect-src *; connect-src 'self'"), "許可しない先があります: *"),
+            ("同じ指定が 2 回", csp.replace("img-src 'self' blob:", "img-src 'self'; img-src 'self' blob:"), "img-src が 2 回あります"),
         ):
             with self.subTest(label=label):
                 self.write("index.html", page.replace(csp, replacement))
