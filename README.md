@@ -319,4 +319,6 @@ engine.processAudioData({
 
 Copyright (c) 2026 rotejin
 
-同梱のサンプル（`assets/assets14`・`assets/assets23` の動画・画像・トラッキングデータ）も、同じ MIT License です。クレジットの表記なしで、改変・再配布・商用利用を含めて、自由に使えます。
+同梱のサンプル（`assets/assets14`・`assets/assets23` の動画・画像・トラッキングデータ）は、[MIT No Attribution（MIT-0）](assets/LICENSE) です。MIT License から「著作権表示と許諾表示を残す」条件を外した物で、クレジットの表記なしで、改変・再配布・商用利用を含めて、自由に使えます。
+
+The bundled samples (videos, images and tracking data in `assets/assets14` and `assets/assets23`) are under the [MIT No Attribution License (MIT-0)](assets/LICENSE): you may use, modify and redistribute them, including commercially, without credit.

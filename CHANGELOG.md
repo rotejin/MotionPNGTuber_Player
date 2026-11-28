@@ -55,6 +55,10 @@ Added `destroy()` (also removes the window listeners and the ResizeObserver) and
 
 The page no longer asks for microphone permission when it opens. If permission was given before, the devices are listed without opening the microphone; otherwise the browser asks on the first "マイクを開始", and the list (with the microphone in use selected) is filled afterwards. `loadDevices({ requestPermission: true })` keeps the old behaviour.
 
+- 同梱のサンプル（`assets/assets14`・`assets/assets23`）のライセンスを、MIT No Attribution（MIT-0）にした（`assets/LICENSE`）。README の「MIT License で、クレジットの表記なしで使える」は、MIT License の「著作権表示と許諾表示を残す」条件と食い違っていた。MIT-0 は、その条件だけを外した MIT License で、書いてきた「クレジットの表記なしで、自由に使える」と合う。プログラムは、今までどおり MIT License。
+
+The bundled samples are now under the MIT No Attribution License (MIT-0, `assets/LICENSE`). The README said they were MIT-licensed yet usable without credit, which contradicted the MIT notice requirement; MIT-0 is MIT without that requirement. The code stays under the MIT License.
+
 ### 削除 / Removed
 
 - 使われていなかった `loadImage()` を消した（README の API には書いていなかった物。ObjectURL を解放しない作りだった）。
