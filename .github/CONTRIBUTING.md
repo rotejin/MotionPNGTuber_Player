@@ -19,6 +19,7 @@
 - `python -B -m unittest discover -s tests -p "test_*.py"` が合格する（`tools/check_repo.py` が違反を見つけられるかの検査）。
 - `node tests/page_script_checks.mjs` が合格する（`index.html` の中のスクリプトの書き方の検査。node だけで動きます）。
 - `node tests/audio_capture_checks.mjs` が合格する（マイクの開始・停止の検査。node だけで動きます）。
+- `node tests/lipsync_engine_checks.mjs` が合格する（読み込み・再生・口の描画の検査。node だけで動きます）。
 - プレイヤーを変えたら、同梱のサンプル（`assets/assets14`・`assets/assets23`）で、読み込み・マイク・再生を、Chrome か Edge で確かめる。
 - 外のサイト（CDN など）からの読み込みや、追加のパッケージを足さない（このプレイヤーは、置いたファイルだけで動く作りです）。`index.html` の CSP（外への読み込み・通信を止める設定）も、外のサイトを許すように変えない。
 - `LipsyncEngine`・`AudioCapture` の使い方（メソッドや引数）を変えたら、README の「API リファレンス」も直す。
@@ -53,6 +54,7 @@ Before sending:
 - `python -B -m unittest discover -s tests -p "test_*.py"` passes (checks that `tools/check_repo.py` finds each kind of violation).
 - `node tests/page_script_checks.mjs` passes (syntax of the script inside `index.html`; node only).
 - `node tests/audio_capture_checks.mjs` passes (starting and stopping the microphone; node only).
+- `node tests/lipsync_engine_checks.mjs` passes (loading, playback and drawing the mouth; node only).
 - If you changed the player, try loading, the microphone and playback with the bundled samples (`assets/assets14`, `assets/assets23`) in Chrome or Edge.
 - Do not add loads from outside sites (CDNs) or packages: the player runs from its own files only. Do not loosen the CSP in `index.html` to allow outside sites.
 - If you changed how `LipsyncEngine` or `AudioCapture` is used, update the API reference in the README.

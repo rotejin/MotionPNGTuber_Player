@@ -46,3 +46,7 @@ jobs:
       # Starting and stopping the microphone, with a fake getUserMedia and AudioContext.
       - name: Microphone start and stop
         run: node tests/audio_capture_checks.mjs
+
+      # Loading, playback and drawing of LipsyncEngine, with a fake video, canvas and Image.
+      - name: Player loading, playback and drawing
+        run: node tests/lipsync_engine_checks.mjs

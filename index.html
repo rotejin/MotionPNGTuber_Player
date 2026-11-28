@@ -149,7 +149,9 @@
                     engine.resetAudioStats();
                 }
             },
-            onDevicesLoaded: (devices) => {
+            onDevicesLoaded: (devices, activeDeviceId) => {
+                // 使っているマイク（まだなら、選んでいたマイク）を、選んだままにする
+                const keep = activeDeviceId || micSelect.value;
                 micSelect.innerHTML = '';
                 devices.forEach((device) => {
                     const option = document.createElement('option');
@@ -157,6 +159,9 @@
                     option.textContent = device.label;
                     micSelect.appendChild(option);
                 });
+                if (keep && devices.some((device) => device.deviceId === keep)) {
+                    micSelect.value = keep;
+                }
             },
             onError: (message) => {
                 alert(message);
