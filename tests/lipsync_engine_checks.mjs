@@ -574,4 +574,33 @@ for (const hq of [false, true]) {
   assert.equal(missing.engine.isRunning, false);
 }
 
+// 14. requestVideoFrameCallback から呼ばれた時は、画面に出るフレームの時刻（mediaTime）で口の位置を選ぶ
+//     （currentTime は、画面に出るフレームより前のことがある）
+{
+  const frames = [0, 1, 2].map(() => ({ valid: true, quad: QUAD }));
+  const env = await loaded("A", { track: goodTrack({ frames }) });
+  await env.engine.start();
+  await settle();
+  env.video.currentTime = 0.02; // currentTime では 0 番目
+  env.video.frameCallbacks.shift()(0, { mediaTime: 1 / 30 }); // 画面に出るのは 1 番目
+  assert.equal(env.engine.lastFrameIndex, 1);
+  // mediaTime が無い時（requestAnimationFrame の時など）は、今までどおり currentTime
+  env.video.frameCallbacks.shift()(0, undefined);
+  assert.equal(env.engine.lastFrameIndex, 0);
+  env.engine.stop();
+}
+// フレームのちょうど始まりの時刻でも、1 つ前の番号にならない（assets23 と同じ 563712/23489 fps）。
+// ブラウザの mediaTime はマイクロ秒に丸めた値なので、約半分のフレームで、始まりよりわずかに前になる
+{
+  const fps = 563712 / 23489;
+  const frames = Array.from({ length: 367 }, () => ({ valid: true, quad: QUAD }));
+  const env = await loaded("A", { track: goodTrack({ fps, frames }) });
+  const wrong = [];
+  for (let k = 0; k < frames.length; k += 1) {
+    env.engine.renderFrame(Math.round(((k * 23489) / 563712) * 1e6) / 1e6);
+    if (env.engine.lastFrameIndex !== k) wrong.push(k);
+  }
+  assert.deepEqual(wrong, []);
+}
+
 console.log("lipsync engine checks passed");
