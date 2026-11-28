@@ -3,7 +3,9 @@
 このプロジェクトの主な変更を記録します。
 All notable changes to this project are recorded here.
 
-## 2026-11-28
+## [1.0.0] - 2026-11-28
+
+最初のリリースです。 / First release.
 
 - README の起動の手順を、この PC の中（127.0.0.1）からだけつながる形に直した（`python -m http.server 8000 --bind 127.0.0.1`）。付けないと、同じネットワークのほかの PC からも、フォルダの中身が見えます。
 - `start()` を、再生中にもう一度呼んでも、描画ループと状態表示のタイマーが二重に動かないようにした。`stop()` のあとすぐ `start()` したときに、古い描画ループが残ることもなくした（ほかのアプリに組み込んで、API を直接呼ぶ場合の直し。画面のボタンでは、もともと起きません）。
@@ -27,3 +29,5 @@ Refactored `LipsyncEngine` for embedding, split microphone input into `AudioCapt
 ## 2026-01-14
 
 - 最初の公開版。 / First public release.
+
+[1.0.0]: https://github.com/rotejin/MotionPNGTuber_Player/releases/tag/v1.0.0
