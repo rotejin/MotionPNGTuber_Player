@@ -7,6 +7,8 @@
 ## 確認したこと / Checklist
 
 - [ ] `python tools/check_repo.py` が合格した / `python tools/check_repo.py` passes
+- [ ] `python -B -m unittest discover -s tests -p "test_*.py"` が合格した / passes
+- [ ] `node tests/page_script_checks.mjs` が合格した / `node tests/page_script_checks.mjs` passes
 - [ ] `node tests/audio_capture_checks.mjs` が合格した / `node tests/audio_capture_checks.mjs` passes
 - [ ] `node tests/lipsync_engine_checks.mjs` が合格した / `node tests/lipsync_engine_checks.mjs` passes
 - [ ] プレイヤーを変えた場合、同梱のサンプルで、読み込み・マイク・再生を確かめた / For player changes, tried loading, the microphone and playback with the bundled samples

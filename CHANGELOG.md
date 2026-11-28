@@ -33,12 +33,21 @@ The mouth was often drawn at the position of the previous video frame (51–66% 
 
 The microphone was requested a second time without the HQ settings even after the permission was refused or no microphone existed, so a dismissed permission prompt came back at once. The HQ settings are only preferences and never cause a failure, so the retry has been removed. Start errors now explain the reason in plain words (including a missing selected microphone, whose message used to be empty), and opening the page from `file://` or an insecure origin is explained before asking for permission. `audio-worklet.js` is now loaded next to `audio-capture.js` (settable through `AudioCapture.workletUrl`), so embedding pages elsewhere works. An unplugged microphone now stops the capture.
 
+- リポジトリの検査（`tools/check_repo.py`）が、`style.css` の中、`index.html` の中のスクリプトとスタイル、単引用符・大文字・クォートなしで書いたタグ、`<embed>`・`<object>`・`<base>`・`poster`・`srcset`、後から足した `.js`、JavaScript の中の `//…` や `wss://` の URL を見ていなかった（SECURITY.md の「外へ通信しません（`tools/check_repo.py` が調べます）」に足りなかった）。今は `index.html` を HTML として読み、リポジトリの一番上の `.js`・`.css` を全部調べる。`mouth_track.json` は、`{ }` で囲んでいなくても落ちずに知らせ、項目の型（`fps`・`width`・`height`・各フレームの `quad`・`calibration` など）も見る。`assets/` に置けるファイルを決め（シンボリックリンク・大文字の拡張子・決まっていない名前の画像は不可）、文書のリンクは、Windows でも大文字小文字まで見る。
+
+`tools/check_repo.py` did not look inside `style.css` or the script and styles inside `index.html`, missed tags written with single quotes, capitals or no quotes, `<embed>`, `<object>`, `<base>`, `poster` and `srcset`, did not scan newly added `.js` files, and missed `//…` and `wss://` URLs in JavaScript. It now parses `index.html` as HTML and scans every top-level `.js` and `.css` file. `mouth_track.json` with a non-object root is reported instead of crashing the check, and the field types are checked. Only the expected sample files are allowed under `assets/` (no symlinks, upper-case extensions or unknown image names), and document links are matched case-sensitively, also on Windows.
+
 ### 追加 / Added
 
 - `destroy()`: `cleanup()` に加えて、window のリスナーと ResizeObserver も外す（ほかのアプリに組み込み、作り直す時に）。
 - 読み込み・再生・口の描画の検査（`tests/lipsync_engine_checks.mjs`、node だけで動きます）を足し、GitHub Actions でも走らせる。
 
 Added `destroy()` (also removes the window listeners and the ResizeObserver) and loading, playback and drawing checks (`tests/lipsync_engine_checks.mjs`, node only), run in CI.
+
+- `index.html` に Content-Security-Policy を入れ、外のサイトからの読み込みと通信を、ブラウザに止めさせる（ページの中のスクリプトとスタイルは、書き換えて使えるように許している）。
+- `tools/check_repo.py` が違反を見つけられるかの検査（`tests/test_check_repo.py`）と、`index.html` の中のスクリプトの書き方の検査（`tests/page_script_checks.mjs`）を足し、GitHub Actions でも走らせる。
+
+`index.html` now has a Content-Security-Policy that makes the browser block loads from and connections to other sites (inline scripts and styles stay allowed so the page can still be edited). Added tests for `tools/check_repo.py` (`tests/test_check_repo.py`) and a syntax check for the script inside `index.html` (`tests/page_script_checks.mjs`), both run in CI.
 
 ### 変更 / Changed
 

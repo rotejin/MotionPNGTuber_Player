@@ -189,6 +189,7 @@ MotionPNGTuber_Player/
 ├── README.md           # このファイル
 ├── CHANGELOG.md        # 変更の記録
 ├── tools/check_repo.py # リポジトリの検査（開発用）
+├── tests/              # 検査（開発用）
 └── assets/             # サンプルアセット
 ```
 
@@ -263,6 +264,8 @@ const engine = new LipsyncEngine({
     }
 });
 ```
+
+同梱の `index.html` には、外のサイトからの読み込みと通信をブラウザに止めさせる設定（CSP）が入っています。`index.html` の中の `assets` で、ほかのサーバーにあるアセットを読ませる時は、`<head>` の `Content-Security-Policy` も直してください。
 
 ### 外部音声データ入力（TTS連携等）
 
