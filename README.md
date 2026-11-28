@@ -1,8 +1,18 @@
 # MotionPNGTuber Player
 
-更新日: 2026-01-15
+[![CI](https://github.com/rotejin/MotionPNGTuber_Player/actions/workflows/ci.yml/badge.svg)](https://github.com/rotejin/MotionPNGTuber_Player/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Sponsor rotejin](https://img.shields.io/badge/Sponsor-rotejin-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/rotejin)
+[![X: @rotejin](https://img.shields.io/badge/X-%40rotejin-000000?logo=x&logoColor=white)](https://x.com/rotejin)
 
-更新情報:
+更新日: 2026-11-28
+
+更新情報（2026-11-28）:
+- **起動の手順を、この PC の中だけでつながる形に変更** - `--bind 127.0.0.1` を付けます（付けないと、同じネットワークのほかの PC からも、フォルダの中身が見えます）
+- **再生の二重起動を防止** - `start()` を続けて呼んでも、描画ループが二重に動かないようにしました
+- 変更の記録は [CHANGELOG.md](CHANGELOG.md) にあります
+
+更新情報（2026-01-15）:
 - **LipsyncEngineのリファクタリング** - DOM分離・Audio分離により他アプリへの組み込みが容易に
 - **AudioCaptureクラス追加** - マイク入力処理を独立したクラスに分離
 - **HTTPパスでのアセット読み込み対応** - サーバーからアセットを直接読み込み可能
@@ -34,8 +44,10 @@ Python環境不要で、マイク入力に応じてキャラクターの口が�
 
 ```powershell
 cd MotionPNGTuber_Player
-python -m http.server 8000
+python -m http.server 8000 --bind 127.0.0.1
 ```
+
+> `--bind 127.0.0.1` は、この PC の中からだけつながるようにする指定です。付けないと、同じネットワーク（Wi-Fi など）のほかの PC からも、このフォルダの中身が見えます。
 
 ### 2. ブラウザでアクセス
 
@@ -128,7 +140,8 @@ AudioWorklet で音声解析
 
 - 動画がCFR（固定フレームレート）か確認
 - `mouth_track.json` の `fps` と動画のfpsが一致しているか確認
-- `calibration` パラメータで微調整
+- 位置の微調整は、[本体リポジトリ](https://github.com/rotejin/MotionPNGTuber) のキャリブレーションでやり直して、`mouth_track.json` を書き出し直すのが確実です
+- `mouth_track.json` の `calibration` を書き換えるだけでは、位置は変わりません（書き出された口の位置には、キャリブレーションがすでに反映されています）。プレイヤーの側でさらにずらしたいときは、`calibrationApplied` を `true` にすると、`calibration` の値（offset・scale・rotation）が上乗せされます
 
 ### 動画が再生されない
 
@@ -172,6 +185,8 @@ MotionPNGTuber_Player/
 ├── audio-worklet.js    # 音声解析ワークレット
 ├── style.css           # スタイルシート
 ├── README.md           # このファイル
+├── CHANGELOG.md        # 変更の記録
+├── tools/check_repo.py # リポジトリの検査（開発用）
 └── assets/             # サンプルアセット
 ```
 
@@ -276,8 +291,19 @@ engine.processAudioData({
 
 ---
 
+## サポート・開発への参加
+
+- 質問・不具合の報告: [サポートの案内](.github/SUPPORT.md)
+- 脆弱性の報告: [セキュリティポリシー](.github/SECURITY.md)
+- 開発への参加: [CONTRIBUTING](.github/CONTRIBUTING.md)
+- 変更の記録: [CHANGELOG.md](CHANGELOG.md)
+
+---
+
 ## ライセンス
 
 [MIT License](LICENSE)
 
 Copyright (c) 2026 rotejin
+
+同梱のサンプル（`assets/assets14`・`assets/assets23` の動画・画像・トラッキングデータ）も、同じ MIT License です。クレジットの表記なしで、改変・再配布・商用利用を含めて、自由に使えます。

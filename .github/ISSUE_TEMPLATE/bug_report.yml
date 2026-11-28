@@ -1,0 +1,89 @@
+name: 不具合の報告 / Bug report
+description: 表示されない、口が動かない、口の位置がずれる / It does not play or behaves wrongly
+title: "[不具合]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        報告ありがとうございます。Issue は誰でも見られます。個人情報や、使ってよいか分からない画像は貼らないでください。
+        Thanks for the report. Issues are public: please remove personal information and images you may not share.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: 何が起きたか / What happened
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現の手順 / Steps to reproduce
+      placeholder: |
+        1. python -m http.server 8000 --bind 127.0.0.1
+        2. http://localhost:8000 を開いて、assets/assets14 を選ぶ
+        3. 「マイクを開始」を押す
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期待した動き / Expected behavior
+    validations:
+      required: false
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: どの部分か / Area
+      options:
+        - フォルダの読み込み / Loading a folder
+        - 動画の再生 / Video playback
+        - 口の位置・形 / Mouth position and shape
+        - マイク・感度 / Microphone and sensitivity
+        - ほかのアプリへの組み込み（API） / Embedding (API)
+        - OBS での利用 / OBS
+        - ドキュメント / Documentation
+        - その他 / Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: assets
+    attributes:
+      label: アセット / Assets
+      options:
+        - 同梱のサンプル（assets14） / Bundled sample (assets14)
+        - 同梱のサンプル（assets23） / Bundled sample (assets23)
+        - 自分で作ったアセット / My own assets
+        - MotionPNGTuber Avatars の素材 / From MotionPNGTuber Avatars
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: OS / Operating system
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+
+  - type: input
+    id: browser
+    attributes:
+      label: ブラウザとバージョン / Browser and version
+      description: Chrome は、右上の ︙ → ヘルプ → Google Chrome について / In Chrome, ⋮ → Help → About Google Chrome
+      placeholder: Chrome 158
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 表示されたメッセージ・スクリーンショット / Messages and screenshots
+      description: 画面の下に出た文字や、ブラウザのコンソール（F12）のエラーがあれば貼ってください / The status text under the preview, or errors in the browser console (F12)
+    validations:
+      required: false
