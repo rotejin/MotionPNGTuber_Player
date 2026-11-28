@@ -367,6 +367,8 @@ class LipsyncEngine {
         this.levelPeak = 0.02;
         this.smoothedHighRatio = 0;
         this.callbacks.onVolumeChange?.(0);
+        // 話している途中でマイクを止めても、口を開いたままにしない
+        this.setMouthState('closed', true);
     }
 
     processAudioDataHQ(data) {

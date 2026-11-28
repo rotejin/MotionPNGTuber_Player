@@ -34,3 +34,7 @@ jobs:
         run: |
           set -e
           for f in *.js; do node --check "$f"; done
+
+      # Starting and stopping the microphone, with a fake getUserMedia and AudioContext.
+      - name: Microphone start and stop
+        run: node tests/audio_capture_checks.mjs

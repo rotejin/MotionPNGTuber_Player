@@ -16,6 +16,7 @@
 送る前に確かめてほしいこと:
 
 - `python tools/check_repo.py` が合格する（ページが読み込むファイル・サンプル・リンクなどの検査。標準ライブラリだけで動きます）。
+- `node tests/audio_capture_checks.mjs` が合格する（マイクの開始・停止の検査。node だけで動きます）。
 - プレイヤーを変えたら、同梱のサンプル（`assets/assets14`・`assets/assets23`）で、読み込み・マイク・再生を、Chrome か Edge で確かめる。
 - 外のサイト（CDN など）からの読み込みや、追加のパッケージを足さない（このプレイヤーは、置いたファイルだけで動く作りです）。
 - `LipsyncEngine`・`AudioCapture` の使い方（メソッドや引数）を変えたら、README の「API リファレンス」も直す。
@@ -47,6 +48,7 @@ Please open an issue first for larger changes. Small fixes (typos, documentation
 Before sending:
 
 - `python tools/check_repo.py` passes (files the page loads, sample assets, links; standard library only).
+- `node tests/audio_capture_checks.mjs` passes (starting and stopping the microphone; node only).
 - If you changed the player, try loading, the microphone and playback with the bundled samples (`assets/assets14`, `assets/assets23`) in Chrome or Edge.
 - Do not add loads from outside sites (CDNs) or packages: the player runs from its own files only.
 - If you changed how `LipsyncEngine` or `AudioCapture` is used, update the API reference in the README.
