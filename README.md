@@ -261,8 +261,8 @@ const engine = new LipsyncEngine({
 // マイクを使わず、外部から音声データを入力
 engine.processAudioData({
     rms: 0.15,   // 音量（RMS値）
-    high: 0.08,  // 高周波成分
-    low: 0.12    // 低周波成分
+    high: 0.08,  // 高周波成分（省略可）
+    low: 0.12    // 低周波成分（省略可。high・low を省くと「え」「う」の口は選ばれません）
 });
 ```
 
@@ -270,14 +270,15 @@ engine.processAudioData({
 
 | メソッド | 説明 |
 |---------|------|
-| `loadFiles(files)` | File配列からアセットを読み込み |
-| `start()` | 再生開始 |
+| `loadFiles(files)` | File配列からアセットを読み込み（失敗した時は、前に読んだデータも外す） |
+| `start()` | 再生開始（再生できなかった時は `onError` で知らせる） |
 | `stop()` | 再生停止 |
 | `processAudioData(data)` | 外部から音声データを入力 |
-| `setSensitivity(value)` | 感度設定（0-100） |
+| `setSensitivity(value)` | 感度設定（0-100。範囲の外の値は端にそろえる） |
 | `setHQAudioEnabled(enabled)` | HQ Audioモード切替 |
 | `resetAudioStats()` | 音声統計値をリセット |
-| `cleanup()` | リソース解放 |
+| `cleanup()` | 読み込んだ動画・画像・データを外す（そのあと、もう一度 `loadFiles` で読める） |
+| `destroy()` | 使い終わった時の片付け（`cleanup()` に加えて、window のリスナーと ResizeObserver も外す。ほかのアプリに組み込み、作り直す時に） |
 
 ### AudioCapture API
 
