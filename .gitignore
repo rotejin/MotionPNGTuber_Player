@@ -8,3 +8,7 @@ tmpclaude-*
 *.tmp
 .DS_Store
 Thumbs.db
+
+# Python（tools/check_repo.py を動かすとき）
+.venv/
+venv/

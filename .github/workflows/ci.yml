@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Repository checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The page loads only its own files, the sample assets are complete,
+      # and the tracking data is valid JSON.
+      - name: Page, sample assets and links
+        run: python3 tools/check_repo.py
+
+      - name: JavaScript syntax
+        run: |
+          set -e
+          for f in *.js; do node --check "$f"; done

@@ -1,0 +1,24 @@
+# Editor settings that match .gitattributes and the existing files.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+indent_style = space
+insert_final_newline = true
+
+[*.{js,html,css,py}]
+indent_size = 4
+
+[*.{yml,yaml}]
+indent_size = 2
+
+[*.md]
+# Two trailing spaces can be a line break in Markdown.
+trim_trailing_whitespace = false
+
+# Tracking data written by MotionPNGTuber: leave it exactly as it is.
+[assets/**/mouth_track.json]
+indent_style = unset
+indent_size = unset
+insert_final_newline = unset

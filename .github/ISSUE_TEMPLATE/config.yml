@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: アバターの作り方 / Making your own avatar (MotionPNGTuber)
+    url: https://github.com/rotejin/MotionPNGTuber/issues
+    about: 動画の解析・口消し・キャリブレーションのことはこちらへ / For the asset creation tools.
+  - name: 作者への連絡（X） / Contact the author (X)
+    url: https://x.com/rotejin
+    about: Issue に合わない連絡はこちらへ / For anything that is not an issue.

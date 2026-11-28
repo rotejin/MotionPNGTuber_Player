@@ -24,7 +24,7 @@ class LipsyncEngine {
      * @param {string} config.assets.mouth_e - e.pngのHTTPパス（オプション）
      * @param {string} config.assets.mouth_u - u.pngのHTTPパス（オプション）
      * @param {Object} config.options - オプション設定（オプション）
-     * @param {boolean} config.options.debug - デバッグログを出力するか（デフォルト: false）
+     * @param {boolean} config.options.debug - デバッグログを出力するか（デフォルト: true）
      * @param {boolean} config.options.hqAudioEnabled - HQ Audioモードを有効にするか（デフォルト: false）
      * @param {number} config.options.sensitivity - 感度 0-100（デフォルト: 50）
      */
@@ -73,6 +73,8 @@ class LipsyncEngine {
         // ループ用
         this.animationId = null;
         this.statusInterval = null;
+        // 描画ループの世代。stop() や start() のたびに進め、古いループを止める
+        this.renderLoopId = 0;
 
         this.init();
 
@@ -535,6 +537,8 @@ class LipsyncEngine {
             this.callbacks.onError?.('先にデータフォルダを選択してください');
             return;
         }
+        // 再生中にもう一度呼ばれても、描画ループやタイマーを二重に作らない
+        if (this.isRunning) return;
 
         this.isRunning = true;
         this.callbacks.onPlayStateChange?.(true);
@@ -586,27 +590,36 @@ class LipsyncEngine {
         if (this.video) {
             this.video.pause();
         }
+        // 動いている描画ループを無効にする（requestVideoFrameCallback の分は取り消せないため）
+        this.renderLoopId += 1;
         if (this.animationId) {
             cancelAnimationFrame(this.animationId);
+            this.animationId = null;
         }
         if (this.statusInterval) {
             clearInterval(this.statusInterval);
+            this.statusInterval = null;
         }
     }
 
     startRenderLoop() {
         if (!this.isRunning) return;
 
+        // この呼び出しのループだけを生かす。stop() のあとすぐ start() しても、古いループは止まる
+        this.renderLoopId += 1;
+        const loopId = this.renderLoopId;
+        const alive = () => this.isRunning && loopId === this.renderLoopId;
+
         if (this.video.requestVideoFrameCallback) {
             const onFrame = () => {
-                if (!this.isRunning) return;
+                if (!alive()) return;
                 this.renderFrame();
                 this.video.requestVideoFrameCallback(onFrame);
             };
             this.video.requestVideoFrameCallback(onFrame);
         } else {
             const loop = () => {
-                if (!this.isRunning) return;
+                if (!alive()) return;
                 this.renderFrame();
                 this.animationId = requestAnimationFrame(loop);
             };

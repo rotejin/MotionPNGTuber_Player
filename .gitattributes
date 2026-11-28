@@ -1,0 +1,5 @@
+# 改行は LF にそろえる
+* text=auto eol=lf
+
+*.png binary
+*.mp4 binary
