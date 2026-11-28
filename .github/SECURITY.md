@@ -24,8 +24,8 @@
 
 ### プレイヤー（`index.html`・`lipsync.js`・`audio-capture.js`・`audio-worklet.js`）
 
-- **外へ通信しません。** 読み込むのは、同じ場所に置いたファイルと、自分で選んだフォルダの中のファイルだけです。外の CDN は使いません（`tools/check_repo.py` が調べます）。
-- **マイク**の音は、ブラウザの中で、音の大きさと、高い音・低い音の割合を調べるためだけに使います。録音・保存・送信はしません。ページを開いたときに、マイクの一覧を出すために、ブラウザが許可を求めます。音を取り込むのは、「マイクを開始」を押してから「マイク停止」を押すまでの間だけです。
+- **外へ通信しません。** 読み込むのは、同じ場所に置いたファイルと、自分で選んだフォルダの中のファイルだけです。外の CDN は使いません（`tools/check_repo.py` が調べます）。`index.html` には、外のサイトからの読み込みと通信をブラウザに止めさせる設定（Content-Security-Policy）を入れています。
+- **マイク**の音は、ブラウザの中で、音の大きさと、高い音・低い音の割合を調べるためだけに使います。録音・保存・送信はしません。ページを開いたときは、マイクの許可を求めません（前に許可していれば、マイクの一覧だけを出します）。初めて「マイクを開始」を押したときに、ブラウザが許可を求めます。音を取り込むのは、「マイクを開始」を押してから「マイク停止」を押すまで（マイクが抜けたら、その時まで）の間だけです。
 - 選んだフォルダから読むのは、動画（MP4）、口の画像（PNG）、口の位置のデータ（`mouth_track.json`）だけです。フォルダの中のプログラムを実行することはありません。
 - ブラウザに保存する物は ありません（Cookie・localStorage を使いません）。
 - 追加のパッケージ（npm など）は使っていません。
@@ -43,4 +43,4 @@
 
 Please do not post vulnerability details in public issues. Use **Security → Report a vulnerability** (GitHub private vulnerability reporting) in this repository. If that is not possible, send a direct message to [@rotejin](https://x.com/rotejin) on X.
 
-The player makes no outside network connections and uses no CDN or packages: it loads only its own files and the files in the folder you choose (MP4, PNG and `mouth_track.json`). Microphone audio is used only inside the browser to measure volume and the balance of high and low frequencies; it is never recorded, stored or uploaded. The browser asks for microphone permission when the page opens (to list the devices); audio is captured only between "Start microphone" and "Stop". Nothing is saved in the browser. The README starts Python's built-in server bound to 127.0.0.1; without `--bind 127.0.0.1` other machines on the same network can read the folder. If you embed `LipsyncEngine` and pass asset URLs, pass only URLs you trust.
+The player makes no outside network connections and uses no CDN or packages: it loads only its own files and the files in the folder you choose (MP4, PNG and `mouth_track.json`), and `index.html` has a Content-Security-Policy that makes the browser block loads from and connections to other sites. Microphone audio is used only inside the browser to measure volume and the balance of high and low frequencies; it is never recorded, stored or uploaded. The page does not ask for microphone permission when it opens (if permission was given before, it only lists the devices); the browser asks the first time you press "Start microphone". Audio is captured only between "Start microphone" and "Stop" (or until the microphone is unplugged). Nothing is saved in the browser. The README starts Python's built-in server bound to 127.0.0.1; without `--bind 127.0.0.1` other machines on the same network can read the folder. If you embed `LipsyncEngine` and pass asset URLs, pass only URLs you trust.

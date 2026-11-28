@@ -2,6 +2,10 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
+    <!-- 外のサイトからの読み込みと通信を、ブラウザに止めさせる（このページは、同じ場所のファイルと、
+         選んだフォルダのファイル（blob:）だけを使う）。下のスクリプトを書き換えて使えるように、
+         ページの中のスクリプトとスタイルは許している。ほかのサーバーから読ませる時は、ここも直す -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>MotionPNG Tuber - Browser</title>
     <link rel="stylesheet" href="style.css">
@@ -145,7 +149,9 @@
                     engine.resetAudioStats();
                 }
             },
-            onDevicesLoaded: (devices) => {
+            onDevicesLoaded: (devices, activeDeviceId) => {
+                // 使っているマイク（まだなら、選んでいたマイク）を、選んだままにする
+                const keep = activeDeviceId || micSelect.value;
                 micSelect.innerHTML = '';
                 devices.forEach((device) => {
                     const option = document.createElement('option');
@@ -153,6 +159,9 @@
                     option.textContent = device.label;
                     micSelect.appendChild(option);
                 });
+                if (keep && devices.some((device) => device.deviceId === keep)) {
+                    micSelect.value = keep;
+                }
             },
             onError: (message) => {
                 alert(message);

@@ -134,7 +134,9 @@ AudioWorklet で音声解析
 ### マイクが使えない
 
 - `file://` ではなく `http://localhost` でアクセスしていますか？
-- ブラウザのマイク許可を確認してください
+- 同じネットワークのほかの PC から（`http://192.168.…` などで）開くと、ブラウザはマイクを使わせません。この PC の中から開いてください
+- ブラウザのマイク許可を確認してください（アドレスバーの左のアイコン → サイトの設定）。許可の画面を何度か閉じる（✕）と、Chrome がそのサイトのマイクを、しばらく自動でブロックすることがあります
+- ページを開いた時は、許可を求めません。初めて「マイクを開始」を押した時に、ブラウザが許可を求めます（マイクの一覧も、その後に出ます）
 
 ### 口の位置がズレる
 
@@ -169,7 +171,7 @@ AudioWorklet で音声解析
 |---------------|------|
 | 音声処理 | Web Audio API + AudioWorklet |
 | 周波数分離 | 1次ローパスフィルタ（700Hz） |
-| フレーム同期 | requestVideoFrameCallback / requestAnimationFrame |
+| フレーム同期 | requestVideoFrameCallback（画面に出るフレームの時刻 `mediaTime` で口の位置を選ぶ） / requestAnimationFrame |
 | 画像変形 | Canvas 2D アフィン変換（三角形ワーピング） |
 | UI | HTML5 + CSS3 + Vanilla JavaScript |
 
@@ -187,6 +189,7 @@ MotionPNGTuber_Player/
 ├── README.md           # このファイル
 ├── CHANGELOG.md        # 変更の記録
 ├── tools/check_repo.py # リポジトリの検査（開発用）
+├── tests/              # 検査（開発用）
 └── assets/             # サンプルアセット
 ```
 
@@ -217,21 +220,28 @@ const engine = new LipsyncEngine({
     }
 });
 
-// ファイル読み込み（フォルダ選択から）
-engine.loadFiles(Array.from(inputElement.files));
+// ファイル読み込み（フォルダ選択から）。読み込みは非同期なので、終わるのを待ってから開始する
+inputElement.addEventListener('change', async () => {
+    await engine.loadFiles(Array.from(inputElement.files));
+});
 
 // AudioCapture初期化（マイク入力）
 const audioCapture = new AudioCapture({
     onVolumeData: (data) => engine.processAudioData(data),
     onStateChange: (isRunning) => { /* true/false */ },
-    onDevicesLoaded: (devices) => { /* デバイス一覧 */ },
+    onDevicesLoaded: (devices, activeDeviceId) => { /* デバイス一覧（マイクを始めた後は、使っているマイクの id も） */ },
     onError: (message) => alert(message)
 });
 
-audioCapture.loadDevices();
-audioCapture.start(deviceId);  // マイク開始
-engine.start();                // 再生開始
+audioCapture.loadDevices();  // マイクの一覧（許可の画面は出さない）
+
+startButton.addEventListener('click', async () => {
+    await audioCapture.start(deviceId);  // マイク開始（初めての時は、ここでブラウザが許可を求める）
+    await engine.start();                // 再生開始
+});
 ```
+
+`audio-capture.js` は、同じ場所にある `audio-worklet.js` を使います（どのページから読み込んでも）。`audio-worklet.js` を別の場所に置く時は、`start()` の前に `AudioCapture.workletUrl` に、その URL を入れてください。
 
 ### HTTPパスでアセット指定（自動読み込み・自動開始）
 
@@ -255,14 +265,16 @@ const engine = new LipsyncEngine({
 });
 ```
 
+同梱の `index.html` には、外のサイトからの読み込みと通信をブラウザに止めさせる設定（CSP）が入っています。`index.html` の中の `assets` で、ほかのサーバーにあるアセットを読ませる時は、`<head>` の `Content-Security-Policy` も直してください。
+
 ### 外部音声データ入力（TTS連携等）
 
 ```javascript
 // マイクを使わず、外部から音声データを入力
 engine.processAudioData({
     rms: 0.15,   // 音量（RMS値）
-    high: 0.08,  // 高周波成分
-    low: 0.12    // 低周波成分
+    high: 0.08,  // 高周波成分（省略可）
+    low: 0.12    // 低周波成分（省略可。high・low を省くと「え」「う」の口は選ばれません）
 });
 ```
 
@@ -270,21 +282,22 @@ engine.processAudioData({
 
 | メソッド | 説明 |
 |---------|------|
-| `loadFiles(files)` | File配列からアセットを読み込み |
-| `start()` | 再生開始 |
+| `loadFiles(files)` | File配列からアセットを読み込み（失敗した時は、前に読んだデータも外す） |
+| `start()` | 再生開始（再生できなかった時は `onError` で知らせる） |
 | `stop()` | 再生停止 |
 | `processAudioData(data)` | 外部から音声データを入力 |
-| `setSensitivity(value)` | 感度設定（0-100） |
+| `setSensitivity(value)` | 感度設定（0-100。範囲の外の値は端にそろえる） |
 | `setHQAudioEnabled(enabled)` | HQ Audioモード切替 |
 | `resetAudioStats()` | 音声統計値をリセット |
-| `cleanup()` | リソース解放 |
+| `cleanup()` | 読み込んだ動画・画像・データを外す（そのあと、もう一度 `loadFiles` で読める） |
+| `destroy()` | 使い終わった時の片付け（`cleanup()` に加えて、window のリスナーと ResizeObserver も外す。ほかのアプリに組み込み、作り直す時に） |
 
 ### AudioCapture API
 
 | メソッド | 説明 |
 |---------|------|
-| `loadDevices()` | マイクデバイス一覧を取得 |
-| `start(deviceId)` | マイク入力開始（動いている間・始めている途中は、もう一度呼んでも何もしない） |
+| `loadDevices()` | マイクデバイス一覧を取得（許可の画面は出さない。許可がまだの時は「既定のマイク」だけ。`loadDevices({ requestPermission: true })` なら、先に許可を求める） |
+| `start(deviceId)` | マイク入力開始（動いている間・始めている途中は、もう一度呼んでも何もしない。始められなかった時は、理由を `onError` で知らせる。マイクが抜けた時は、自分で止まる） |
 | `stop()` | マイク入力停止（始めている途中なら、それも取り消す） |
 | `setHQAudioEnabled(enabled)` | HQ Audioモード切替 |
 | `isRunning()` | 動作中かどうか |
