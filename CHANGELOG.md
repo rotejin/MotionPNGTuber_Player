@@ -26,12 +26,25 @@ A `mouth_track.json` frame with a missing or short `quad`, or `calibrationApplie
 
 The mouth was often drawn at the position of the previous video frame (51–66% of frames with the bundled samples in Chrome), because the frame was chosen from `video.currentTime`. It is now chosen from the `mediaTime` of `requestVideoFrameCallback` (the frame being presented), with a small margin so that rounding at a frame boundary does not pick the previous frame.
 
+- HQ Audio が ON（画面の既定）の時、マイクの許可を断った・マイクが無い時にも、HQ を外してもう一度マイクを求めていて、許可の画面を閉じるとすぐにもう一度出ていた（Chrome は、許可の画面を続けて閉じると、そのサイトのマイクをしばらく自動でブロックする）。HQ の指定は「できれば」の指定なので失敗の原因にならず、取り直しは役に立っていなかった。今は取り直さない。
+- マイクを始められなかった時の知らせを、理由が分かる言葉にした（許可されていない・マイクが無い・ほかのアプリが使っている・選んだマイクが無い）。選んだマイクが無い時は、今まで理由が空だった。`file://` で開いた時や、安全でない http（同じネットワークのほかの PC からなど）で開いた時は、許可を求める前に、開き方を案内する。
+- ほかのページに組み込むと、`audio-worklet.js` をページの場所から探して見つからず、マイクを始められなかった。今は `audio-capture.js` と同じ場所から読む（`AudioCapture.workletUrl` で変えられる）。
+- マイクが抜けても「マイク接続中」のままだった。今は止めて「マイクを開始」に戻す。
+
+The microphone was requested a second time without the HQ settings even after the permission was refused or no microphone existed, so a dismissed permission prompt came back at once. The HQ settings are only preferences and never cause a failure, so the retry has been removed. Start errors now explain the reason in plain words (including a missing selected microphone, whose message used to be empty), and opening the page from `file://` or an insecure origin is explained before asking for permission. `audio-worklet.js` is now loaded next to `audio-capture.js` (settable through `AudioCapture.workletUrl`), so embedding pages elsewhere works. An unplugged microphone now stops the capture.
+
 ### 追加 / Added
 
 - `destroy()`: `cleanup()` に加えて、window のリスナーと ResizeObserver も外す（ほかのアプリに組み込み、作り直す時に）。
 - 読み込み・再生・口の描画の検査（`tests/lipsync_engine_checks.mjs`、node だけで動きます）を足し、GitHub Actions でも走らせる。
 
 Added `destroy()` (also removes the window listeners and the ResizeObserver) and loading, playback and drawing checks (`tests/lipsync_engine_checks.mjs`, node only), run in CI.
+
+### 変更 / Changed
+
+- ページを開いた時に、マイクの許可を求めないようにした（一覧を出すために、開いたとたんに許可の画面が出ていた）。前に許可していれば、マイクを開かずに一覧だけを出す。初めての時は「マイクを開始」で許可を求め、その後に一覧を出す（使っているマイクを選んだ状態にする）。`loadDevices({ requestPermission: true })` なら、前のように先に許可を求める。
+
+The page no longer asks for microphone permission when it opens. If permission was given before, the devices are listed without opening the microphone; otherwise the browser asks on the first "マイクを開始", and the list (with the microphone in use selected) is filled afterwards. `loadDevices({ requestPermission: true })` keeps the old behaviour.
 
 ### 削除 / Removed
 

@@ -134,7 +134,9 @@ AudioWorklet で音声解析
 ### マイクが使えない
 
 - `file://` ではなく `http://localhost` でアクセスしていますか？
-- ブラウザのマイク許可を確認してください
+- 同じネットワークのほかの PC から（`http://192.168.…` などで）開くと、ブラウザはマイクを使わせません。この PC の中から開いてください
+- ブラウザのマイク許可を確認してください（アドレスバーの左のアイコン → サイトの設定）。許可の画面を何度か閉じる（✕）と、Chrome がそのサイトのマイクを、しばらく自動でブロックすることがあります
+- ページを開いた時は、許可を求めません。初めて「マイクを開始」を押した時に、ブラウザが許可を求めます（マイクの一覧も、その後に出ます）
 
 ### 口の位置がズレる
 
@@ -217,21 +219,28 @@ const engine = new LipsyncEngine({
     }
 });
 
-// ファイル読み込み（フォルダ選択から）
-engine.loadFiles(Array.from(inputElement.files));
+// ファイル読み込み（フォルダ選択から）。読み込みは非同期なので、終わるのを待ってから開始する
+inputElement.addEventListener('change', async () => {
+    await engine.loadFiles(Array.from(inputElement.files));
+});
 
 // AudioCapture初期化（マイク入力）
 const audioCapture = new AudioCapture({
     onVolumeData: (data) => engine.processAudioData(data),
     onStateChange: (isRunning) => { /* true/false */ },
-    onDevicesLoaded: (devices) => { /* デバイス一覧 */ },
+    onDevicesLoaded: (devices, activeDeviceId) => { /* デバイス一覧（マイクを始めた後は、使っているマイクの id も） */ },
     onError: (message) => alert(message)
 });
 
-audioCapture.loadDevices();
-audioCapture.start(deviceId);  // マイク開始
-engine.start();                // 再生開始
+audioCapture.loadDevices();  // マイクの一覧（許可の画面は出さない）
+
+startButton.addEventListener('click', async () => {
+    await audioCapture.start(deviceId);  // マイク開始（初めての時は、ここでブラウザが許可を求める）
+    await engine.start();                // 再生開始
+});
 ```
+
+`audio-capture.js` は、同じ場所にある `audio-worklet.js` を使います（どのページから読み込んでも）。`audio-worklet.js` を別の場所に置く時は、`start()` の前に `AudioCapture.workletUrl` に、その URL を入れてください。
 
 ### HTTPパスでアセット指定（自動読み込み・自動開始）
 
@@ -284,8 +293,8 @@ engine.processAudioData({
 
 | メソッド | 説明 |
 |---------|------|
-| `loadDevices()` | マイクデバイス一覧を取得 |
-| `start(deviceId)` | マイク入力開始（動いている間・始めている途中は、もう一度呼んでも何もしない） |
+| `loadDevices()` | マイクデバイス一覧を取得（許可の画面は出さない。許可がまだの時は「既定のマイク」だけ。`loadDevices({ requestPermission: true })` なら、先に許可を求める） |
+| `start(deviceId)` | マイク入力開始（動いている間・始めている途中は、もう一度呼んでも何もしない。始められなかった時は、理由を `onError` で知らせる。マイクが抜けた時は、自分で止まる） |
 | `stop()` | マイク入力停止（始めている途中なら、それも取り消す） |
 | `setHQAudioEnabled(enabled)` | HQ Audioモード切替 |
 | `isRunning()` | 動作中かどうか |
