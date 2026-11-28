@@ -25,15 +25,23 @@ jobs:
         with:
           persist-credentials: false
 
-      # The page loads only its own files, the sample assets are complete,
-      # and the tracking data is valid JSON.
+      # The page loads only its own files (and has a CSP that blocks the rest), the sample
+      # assets are complete, and the tracking data is valid.
       - name: Page, sample assets and links
-        run: python3 tools/check_repo.py
+        run: python3 -B tools/check_repo.py
+
+      # tools/check_repo.py must find each kind of violation (temporary copies of the repository).
+      - name: Repository check tests
+        run: python3 -B -m unittest discover -s tests -p "test_*.py"
 
       - name: JavaScript syntax
         run: |
           set -e
           for f in *.js; do node --check "$f"; done
+
+      # The script written inside index.html is not covered by node --check above.
+      - name: Page script syntax
+        run: node tests/page_script_checks.mjs
 
       # Starting and stopping the microphone, with a fake getUserMedia and AudioContext.
       - name: Microphone start and stop
