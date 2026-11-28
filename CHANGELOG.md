@@ -13,6 +13,19 @@ All notable changes to this project are recorded here.
 
 Pressing "マイクを開始" again while the browser was still asking for microphone access opened a second microphone stream, and the first one kept recording even after "マイク停止". A second start while starting is now ignored (the button is also disabled at once), and calling `stop()` while starting no longer leaves a stream behind. Stopping the microphone while talking now closes the mouth. Added microphone start/stop checks (`tests/audio_capture_checks.mjs`, node only) and run them in CI.
 
+- `mouth_track.json` のフレームの口の位置（`quad`）が欠けている・点が 4 つより少ない、または `calibrationApplied: true` で `calibration` が欠けていると、描画が止まり、口が消えたまま（点が 3 つの時は半分だけ残ったまま）になっていた。今は、そのフレームだけ口を出さずに続け、読み込みの時に、口の位置が読めないフレームの数を知らせる。形が正しくない `mouth_track.json`（`{ }` で囲んでいない・`frames` が無い・`fps` が負や数でない）は、読み込みのエラーとして知らせる。
+- フォルダを選び直して読み込みに失敗すると、前のデータが残り、「開始」を押すと、再生できないまま止まっていた。今は、失敗した時に前のデータも外す。口の画像が読めなかった時に ObjectURL が残ること、動画を待つためのリスナーが残ることもなくした。動画のエラーの知らせには理由（`video.error`）を、口の画像のエラーの知らせにはファイル名を書く。
+- 動画を再生できなかった時（`play()` の失敗）に、「開始」が押せないまま、知らせも出なかった。今は `onError` で知らせて、「開始」を押せる状態に戻す。
+- 別のページへ移ってから「戻る」で戻ると（ブラウザがページをそのまま戻した時）、動画が外れていて、「開始」を押しても動かなかった。今は、別のページへ移る時に再生を止めるだけにした（`beforeunload` で片付けない）。
+- 読み込みの途中で次のフォルダを選ぶと、前の読み込みが後から割り込むことがあった。今は、後から選んだ物だけを使う。
+- `setSensitivity()` やオプションの `sensitivity` に 0〜100 の外の値や数でない値を渡すと、無音でも口が開いていた。今は 0〜100 にそろえ、数でない値は無視する。`processAudioData()` に `high`・`low` を省いたデータや NaN を渡しても、口の動きが壊れないようにした。
+
+A `mouth_track.json` frame with a missing or short `quad`, or `calibrationApplied: true` with a missing `calibration`, stopped the render loop and left the mouth hidden. Such frames are now skipped (and counted when loading), and malformed files are reported as load errors. A failed reload no longer keeps the previous data (which let "開始" start a video that could not play), leaks object URLs or video listeners, and the errors now name the reason or the file. A failing `play()` now reports through `onError` and re-enables "開始". Going back to the page from the back/forward cache no longer leaves the video unloaded (the page only stops playback on `pagehide` instead of cleaning up on `beforeunload`). A newer folder selection now wins over a load still in progress. Out-of-range or non-numeric sensitivity values are clamped or ignored, and `processAudioData()` copes with missing `high`/`low` and NaN.
+
+- 口を、画面に出ている動画のフレームより 1 つ前のフレームの位置に描くことが多かった（画面に出るフレームの時刻ではなく `video.currentTime` で選んでいたため。Chrome で測ると、同梱のサンプルで 51〜66% のフレーム）。今は `requestVideoFrameCallback` の `mediaTime`（これから画面に出るフレームの時刻）で選ぶ。フレームのちょうど始まりの時刻でも、計算の誤差で 1 つ前の番号にならないようにした。
+
+The mouth was often drawn at the position of the previous video frame (51–66% of frames with the bundled samples in Chrome), because the frame was chosen from `video.currentTime`. It is now chosen from the `mediaTime` of `requestVideoFrameCallback` (the frame being presented), with a small margin so that rounding at a frame boundary does not pick the previous frame.
+
 - HQ Audio が ON（画面の既定）の時、マイクの許可を断った・マイクが無い時にも、HQ を外してもう一度マイクを求めていて、許可の画面を閉じるとすぐにもう一度出ていた（Chrome は、許可の画面を続けて閉じると、そのサイトのマイクをしばらく自動でブロックする）。HQ の指定は「できれば」の指定なので失敗の原因にならず、取り直しは役に立っていなかった。今は取り直さない。
 - マイクを始められなかった時の知らせを、理由が分かる言葉にした（許可されていない・マイクが無い・ほかのアプリが使っている・選んだマイクが無い）。選んだマイクが無い時は、今まで理由が空だった。`file://` で開いた時や、安全でない http（同じネットワークのほかの PC からなど）で開いた時は、許可を求める前に、開き方を案内する。
 - ほかのページに組み込むと、`audio-worklet.js` をページの場所から探して見つからず、マイクを始められなかった。今は `audio-capture.js` と同じ場所から読む（`AudioCapture.workletUrl` で変えられる）。
@@ -20,11 +33,24 @@ Pressing "マイクを開始" again while the browser was still asking for micro
 
 The microphone was requested a second time without the HQ settings even after the permission was refused or no microphone existed, so a dismissed permission prompt came back at once. The HQ settings are only preferences and never cause a failure, so the retry has been removed. Start errors now explain the reason in plain words (including a missing selected microphone, whose message used to be empty), and opening the page from `file://` or an insecure origin is explained before asking for permission. `audio-worklet.js` is now loaded next to `audio-capture.js` (settable through `AudioCapture.workletUrl`), so embedding pages elsewhere works. An unplugged microphone now stops the capture.
 
+### 追加 / Added
+
+- `destroy()`: `cleanup()` に加えて、window のリスナーと ResizeObserver も外す（ほかのアプリに組み込み、作り直す時に）。
+- 読み込み・再生・口の描画の検査（`tests/lipsync_engine_checks.mjs`、node だけで動きます）を足し、GitHub Actions でも走らせる。
+
+Added `destroy()` (also removes the window listeners and the ResizeObserver) and loading, playback and drawing checks (`tests/lipsync_engine_checks.mjs`, node only), run in CI.
+
 ### 変更 / Changed
 
 - ページを開いた時に、マイクの許可を求めないようにした（一覧を出すために、開いたとたんに許可の画面が出ていた）。前に許可していれば、マイクを開かずに一覧だけを出す。初めての時は「マイクを開始」で許可を求め、その後に一覧を出す（使っているマイクを選んだ状態にする）。`loadDevices({ requestPermission: true })` なら、前のように先に許可を求める。
 
 The page no longer asks for microphone permission when it opens. If permission was given before, the devices are listed without opening the microphone; otherwise the browser asks on the first "マイクを開始", and the list (with the microphone in use selected) is filled afterwards. `loadDevices({ requestPermission: true })` keeps the old behaviour.
+
+### 削除 / Removed
+
+- 使われていなかった `loadImage()` を消した（README の API には書いていなかった物。ObjectURL を解放しない作りだった）。
+
+Removed the unused, undocumented `loadImage()`.
 
 ## [1.0.0] - 2026-11-28
 
