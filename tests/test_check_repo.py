@@ -48,6 +48,12 @@ class CheckRepoTest(unittest.TestCase):
                 shutil.copytree(source, os.path.join(self.root, name), ignore=shutil.ignore_patterns("__pycache__"))
             elif os.path.isfile(source):
                 shutil.copyfile(source, os.path.join(self.root, name))
+        # サンプルは小さな偽物にする。assets/ の直下のファイル（LICENSE など。文書からリンクしている）は写す
+        os.makedirs(os.path.join(self.root, "assets"))
+        assets = os.path.join(REPO, "assets")
+        for name in os.listdir(assets) if os.path.isdir(assets) else []:
+            if os.path.isfile(os.path.join(assets, name)):
+                shutil.copyfile(os.path.join(assets, name), os.path.join(self.root, "assets", name))
         self.make_sample("sample1")
 
     def tearDown(self):
