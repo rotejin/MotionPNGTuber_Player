@@ -400,6 +400,25 @@ for (const [label, options, pattern] of [
   env.capture.stop();
 }
 
+// 準備（audio-worklet.js の読み込み）を待つ間にマイクが抜けた時も、動いていることにしない
+// （ended はリスナーを付ける前に来て、もう来ないため）
+{
+  const env = setup();
+  const load = deferred();
+  env.moduleLoads.push(load);
+  env.capture.start("mic-1");
+  const stream = new FakeStream();
+  env.micRequests[0].resolve(stream);
+  await settle();
+  stream.tracks[0].end();
+  load.resolve();
+  await settle();
+  assert.equal(env.capture.isRunning(), false);
+  assert.deepEqual(env.states, [false]);
+  assert.match(env.errors[0], /マイクが切れました/);
+  assert.equal(env.contexts[0].closed, true);
+}
+
 // 13. audio-worklet.js は、audio-capture.js と同じ場所から読む（ページの場所ではなく）。読めない時は、どのファイルかを知らせる
 {
   const env = setup({ document: { currentScript: { src: "http://example.test/lib/audio-capture.js" } } });

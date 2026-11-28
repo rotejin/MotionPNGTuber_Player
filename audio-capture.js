@@ -161,6 +161,14 @@ class AudioCapture {
             source.connect(workletNode);
             workletNode.connect(gainNode).connect(audioContext.destination);
 
+            // 準備を待つ間（addModule・resume）にマイクが抜けていたら、ended はもう来ないので、ここで見る。
+            // ここから下のリスナーを付けるまでは待たない（その間に ended が来ることはない）
+            if (stream.getTracks().some((track) => track.readyState === 'ended')) {
+                throw Object.assign(new Error('マイクが切れました（始めている途中に、抜けたか、許可が取り消されました）'), {
+                    name: 'TrackEndedError'
+                });
+            }
+
             this.micStream = stream;
             this.audioContext = audioContext;
             this.workletNode = workletNode;
