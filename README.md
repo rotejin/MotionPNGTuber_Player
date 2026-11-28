@@ -169,7 +169,7 @@ AudioWorklet で音声解析
 |---------------|------|
 | 音声処理 | Web Audio API + AudioWorklet |
 | 周波数分離 | 1次ローパスフィルタ（700Hz） |
-| フレーム同期 | requestVideoFrameCallback / requestAnimationFrame |
+| フレーム同期 | requestVideoFrameCallback（画面に出るフレームの時刻 `mediaTime` で口の位置を選ぶ） / requestAnimationFrame |
 | 画像変形 | Canvas 2D アフィン変換（三角形ワーピング） |
 | UI | HTML5 + CSS3 + Vanilla JavaScript |
 

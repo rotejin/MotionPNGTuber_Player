@@ -726,9 +726,9 @@ class LipsyncEngine {
         const alive = () => this.isRunning && loopId === this.renderLoopId;
         // 1 つのフレームの描画で例外が出ても、ループは止めない（知らせは 1 回だけ）
         let reported = false;
-        const draw = () => {
+        const draw = (mediaTime) => {
             try {
-                this.renderFrame();
+                this.renderFrame(mediaTime);
             } catch (err) {
                 if (!reported) {
                     reported = true;
@@ -739,9 +739,10 @@ class LipsyncEngine {
         };
 
         if (this.video.requestVideoFrameCallback) {
-            const onFrame = () => {
+            // metadata.mediaTime は、これから画面に出るフレームの時刻
+            const onFrame = (now, metadata) => {
                 if (!alive()) return;
-                draw();
+                draw(metadata ? metadata.mediaTime : undefined);
                 this.video.requestVideoFrameCallback(onFrame);
             };
             this.video.requestVideoFrameCallback(onFrame);
@@ -761,7 +762,17 @@ class LipsyncEngine {
         return Number.isFinite(fps) && fps > 0 ? fps : 30;
     }
 
-    renderFrame() {
+    // 時刻（秒）から、mouth_track.json のフレームの番号を出す。
+    // フレームのちょうど始まりの時刻でも、計算の誤差で 1 つ前の番号にならないように、少しだけ足す
+    _frameIndexAt(time, totalFrames) {
+        const index = Math.floor(time * this._trackFps() + 1e-3);
+        return ((index % totalFrames) + totalFrames) % totalFrames;
+    }
+
+    // mediaTime: requestVideoFrameCallback から呼ばれた時の、これから画面に出るフレームの時刻。
+    // それで口の位置を選ぶ（video.currentTime は、画面に出るフレームより前のことがあり、口が 1 フレーム遅れていた）。
+    // 無い時（プレビューや requestAnimationFrame の時）は currentTime を使う
+    renderFrame(mediaTime) {
         const video = this.video;
         const data = this.trackData;
 
@@ -770,8 +781,8 @@ class LipsyncEngine {
         const totalFrames = data.frames.length;
         if (!totalFrames) return;
 
-        const currentTime = video.currentTime;
-        const frameIndex = Math.floor(currentTime * this._trackFps()) % totalFrames;
+        const time = Number.isFinite(mediaTime) ? mediaTime : video.currentTime;
+        const frameIndex = this._frameIndexAt(time, totalFrames);
         this.lastFrameIndex = frameIndex;
         this.updateMouthTransform(frameIndex);
     }
@@ -784,7 +795,7 @@ class LipsyncEngine {
         const frameIndex =
             this.lastFrameIndex !== null
                 ? this.lastFrameIndex
-                : Math.floor(this.video.currentTime * this._trackFps()) % totalFrames;
+                : this._frameIndexAt(this.video.currentTime, totalFrames);
         this.updateMouthTransform(frameIndex);
     }
 

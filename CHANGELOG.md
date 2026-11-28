@@ -22,6 +22,10 @@ Pressing "マイクを開始" again while the browser was still asking for micro
 
 A `mouth_track.json` frame with a missing or short `quad`, or `calibrationApplied: true` with a missing `calibration`, stopped the render loop and left the mouth hidden. Such frames are now skipped (and counted when loading), and malformed files are reported as load errors. A failed reload no longer keeps the previous data (which let "開始" start a video that could not play), leaks object URLs or video listeners, and the errors now name the reason or the file. A failing `play()` now reports through `onError` and re-enables "開始". Going back to the page from the back/forward cache no longer leaves the video unloaded (the page only stops playback on `pagehide` instead of cleaning up on `beforeunload`). A newer folder selection now wins over a load still in progress. Out-of-range or non-numeric sensitivity values are clamped or ignored, and `processAudioData()` copes with missing `high`/`low` and NaN.
 
+- 口を、画面に出ている動画のフレームより 1 つ前のフレームの位置に描くことが多かった（画面に出るフレームの時刻ではなく `video.currentTime` で選んでいたため。Chrome で測ると、同梱のサンプルで 51〜66% のフレーム）。今は `requestVideoFrameCallback` の `mediaTime`（これから画面に出るフレームの時刻）で選ぶ。フレームのちょうど始まりの時刻でも、計算の誤差で 1 つ前の番号にならないようにした。
+
+The mouth was often drawn at the position of the previous video frame (51–66% of frames with the bundled samples in Chrome), because the frame was chosen from `video.currentTime`. It is now chosen from the `mediaTime` of `requestVideoFrameCallback` (the frame being presented), with a small margin so that rounding at a frame boundary does not pick the previous frame.
+
 ### 追加 / Added
 
 - `destroy()`: `cleanup()` に加えて、window のリスナーと ResizeObserver も外す（ほかのアプリに組み込み、作り直す時に）。
