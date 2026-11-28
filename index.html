@@ -183,6 +183,9 @@
         // イベントリスナー - AudioCapture用
         // ========================================
         micStartBtn.addEventListener('click', () => {
+            // マイクの許可を待つ間に押し直せないよう、すぐに無効にする
+            // （始まったら・失敗したら、onStateChange が戻す）
+            micStartBtn.disabled = true;
             audioCapture.start(micSelect.value);
         });
         micStopBtn.addEventListener('click', () => {

@@ -3,6 +3,16 @@
 このプロジェクトの主な変更を記録します。
 All notable changes to this project are recorded here.
 
+## Unreleased
+
+### 修正 / Fixed
+
+- 「マイクを開始」を、マイクの許可を待つ間などにもう一度押すと、マイクを 2 本取り、1 本目が「マイク停止」でも止まらず録音が続いていた。今は、始めている途中の 2 回目は何もしない（押した時点でボタンも無効にする）。始めている途中で `stop()` を呼んだ時も、マイクを残さない。
+- 話している途中で「マイク停止」を押すと、口が開いたままになっていた。今は口を閉じる。
+- マイクの開始・停止の検査（`tests/audio_capture_checks.mjs`、node だけで動きます）を足し、GitHub Actions でも走らせる。
+
+Pressing "マイクを開始" again while the browser was still asking for microphone access opened a second microphone stream, and the first one kept recording even after "マイク停止". A second start while starting is now ignored (the button is also disabled at once), and calling `stop()` while starting no longer leaves a stream behind. Stopping the microphone while talking now closes the mouth. Added microphone start/stop checks (`tests/audio_capture_checks.mjs`, node only) and run them in CI.
+
 ## [1.0.0] - 2026-11-28
 
 最初のリリースです。 / First release.

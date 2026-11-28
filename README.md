@@ -284,8 +284,8 @@ engine.processAudioData({
 | メソッド | 説明 |
 |---------|------|
 | `loadDevices()` | マイクデバイス一覧を取得 |
-| `start(deviceId)` | マイク入力開始 |
-| `stop()` | マイク入力停止 |
+| `start(deviceId)` | マイク入力開始（動いている間・始めている途中は、もう一度呼んでも何もしない） |
+| `stop()` | マイク入力停止（始めている途中なら、それも取り消す） |
 | `setHQAudioEnabled(enabled)` | HQ Audioモード切替 |
 | `isRunning()` | 動作中かどうか |
 
