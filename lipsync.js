@@ -62,6 +62,7 @@ class LipsyncEngine {
         this.hqAudioEnabled = hqAudioEnabled;
         this.envelope = 0;
         this.noiseFloor = 0.002;
+        this.quietFloor = 0.002;
         this.levelPeak = 0.02;
         this.mouthChangeMinMs = hqAudioEnabled ? 45 : 70;
 
@@ -80,6 +81,8 @@ class LipsyncEngine {
         this.loadGeneration = 0;
         this.previewTimer = null;
         this._abortVideoWait = null;
+        // 読み込んだ動画を使っている間の、動画のエラーの見張りを外す関数（見張っていない時は null）
+        this._unwatchVideoErrors = null;
 
         this.init();
 
@@ -129,48 +132,80 @@ class LipsyncEngine {
     async loadFiles(files) {
         this.log('ファイル数: ' + files.length);
 
-        let videoFile = null;
-        let trackFile = null;
-        const spriteFiles = {};
+        // 前の読み込み・再生を止める（読み込みの途中なら、それも取り消す）。選んだフォルダが使えない
+        // （ファイルが足りない・どれを使うか決められない）時も、先に止めて、前のデータを外す（README の
+        // 「失敗した時は、前に読んだデータも外す」）。前は、足りない時はここまで来ずに抜けていて、
+        // 途中だった前の読み込みが後から「読み込み完了」を出し、選び直したフォルダのエラーの知らせを消していた
+        this.cleanup();
+        const generation = this.loadGeneration;
+        const cancelled = () => generation !== this.loadGeneration;
+
+        const h264Videos = [];
+        const otherVideos = [];
+        const trackFiles = [];
+        // 口の画像は、置いてあるフォルダごとに分けておく（本体の「感情ごとの口」の mouth/Happy/ などがあるため）
+        const spriteFolders = new Map(); // フォルダ（小文字） → { folder, files: { closed, open, … } }
 
         for (const file of files) {
             const name = String(file.name || '').toLowerCase();
             // フォルダを選んだ時の File には webkitRelativePath がある（それ以外の File では空）
-            const path = String(file.webkitRelativePath || '').toLowerCase().replace(/\\/g, '/');
+            const relativePath = String(file.webkitRelativePath || '').replace(/\\/g, '/');
+            const path = relativePath.toLowerCase();
 
             if (name.includes('mouthless') && name.endsWith('.mp4')) {
-                if (name.includes('h264') || !videoFile) {
-                    videoFile = file;
-                    this.log('動画発見: ' + file.name);
-                }
+                (name.includes('h264') ? h264Videos : otherVideos).push(file);
             }
             if (name === 'mouth_track.json') {
-                trackFile = file;
+                trackFiles.push(file);
             }
             if (path.includes('mouth/')) {
-                if (name === 'closed.png') spriteFiles.closed = file;
-                if (name === 'open.png') spriteFiles.open = file;
-                if (name === 'half.png') spriteFiles.half = file;
-                if (name === 'e.png') spriteFiles.e = file;
-                if (name === 'u.png') spriteFiles.u = file;
+                const key = name.endsWith('.png') ? name.slice(0, -'.png'.length) : '';
+                if (['closed', 'open', 'half', 'e', 'u'].includes(key)) {
+                    const folder = relativePath.slice(0, relativePath.lastIndexOf('/'));
+                    if (!spriteFolders.has(folder.toLowerCase())) {
+                        spriteFolders.set(folder.toLowerCase(), { folder, files: {} });
+                    }
+                    const found = spriteFolders.get(folder.toLowerCase()).files;
+                    if (!found[key]) found[key] = file;
+                }
             }
+        }
+
+        // 動画は、名前に h264 の入った物を使う（無ければ、ほかの *_mouthless*.mp4）
+        const videos = h264Videos.length > 0 ? h264Videos : otherVideos;
+        const videoFile = videos[0] || null;
+        const trackFile = trackFiles[0] || null;
+        const mouth = LipsyncEngine._pickMouthSprites([...spriteFolders.values()]);
+        const spriteFiles = mouth.files;
+
+        // どれを使うか決められない時（キャラクターのフォルダの親を選ぶと、前は、2 体のファイルが混ざったまま
+        // 「読み込み完了」になっていた）。足りない物より先に知らせる（2 体ぶんの時は、足りない物の知らせが的外れになるため）
+        const duplicated = [videos, trackFiles, ...mouth.conflicts].filter((list) => list.length > 1);
+        if (duplicated.length > 0) {
+            const shown = duplicated
+                .map((list) => list.map((file) => file.webkitRelativePath || file.name).join(' と '))
+                .join('、');
+            this.callbacks.onFileStatus?.(
+                'error',
+                `同じ種類のファイルが 2 つ以上あり、どれを使うか決められません（${shown}）。キャラクターのフォルダを 1 つだけ選んでください`
+            );
+            return;
         }
 
         const missing = [];
         if (!videoFile) missing.push('*_mouthless.mp4');
         if (!trackFile) missing.push('mouth_track.json');
-        if (!spriteFiles.closed) missing.push('mouth/closed.png');
-        if (!spriteFiles.open) missing.push('mouth/open.png');
+        // 感情ごとの口の組を使う時は、その組のフォルダの名前で知らせる（mouth/Happy/closed.png など）
+        if (!spriteFiles.closed) missing.push(`${mouth.label || 'mouth'}/closed.png`);
+        if (!spriteFiles.open) missing.push(`${mouth.label || 'mouth'}/open.png`);
 
         if (missing.length > 0) {
             this.callbacks.onFileStatus?.('error', `不足: ${missing.join(', ')}`);
             return;
         }
+        this.log('動画発見: ' + videoFile.name);
+        if (mouth.folder) this.log('口の画像: ' + mouth.folder);
 
-        // 前の読み込み・再生を止める（読み込みの途中なら、それも取り消す）
-        this.cleanup();
-        const generation = this.loadGeneration;
-        const cancelled = () => generation !== this.loadGeneration;
         // 口の画像の ObjectURL。読み込みが最後まで済むまでは、ここで持つ（失敗・取り消しの時に解放する）
         const spriteUrls = {};
         const revokeSpriteUrls = () => {
@@ -290,8 +325,7 @@ class LipsyncEngine {
             };
             const onError = () => {
                 finish();
-                // error イベント自体には理由が入らない。理由は video.error にある
-                const detail = video.error ? video.error.message || 'code ' + video.error.code : 'unknown';
+                const detail = LipsyncEngine._videoErrorDetail(video);
                 this.log('動画エラー: ' + detail);
                 reject(new Error('動画を読み込めません。このブラウザで再生できない形式か、壊れたファイルです（' + detail + '）'));
             };
@@ -306,6 +340,7 @@ class LipsyncEngine {
             video.addEventListener('error', onError);
             video.load();
         });
+        this._watchVideoErrors(isObjectUrl ? 'データフォルダを選び直してください' : 'ページを開き直してください');
 
         this.mouthCanvas.width = this.video.videoWidth || 1;
         this.mouthCanvas.height = this.video.videoHeight || 1;
@@ -314,6 +349,31 @@ class LipsyncEngine {
             this.mouthCtx.imageSmoothingEnabled = true;
             this.mouthCtx.clearRect(0, 0, this.mouthCanvas.width, this.mouthCanvas.height);
         }
+    }
+
+    // 読み込んだ動画を使っている間（読み込みの残り・プレビュー・再生）の、動画のエラーを見張る。
+    // 再生の途中で壊れたところに来た・HTTP で取れなくなった時は、ブラウザは再生を止めて error を出すが、
+    // 前は、読み込みを待つためのリスナーしか無く、「再生中」のまま、知らせも出なかった。
+    // その動画は使えないので（そのあと play() を呼んでも、失敗にならずに止まったままのことがある）、
+    // 読み込みの失敗と同じように、データを外して知らせる。alert（onError）は使わない（配信の画面に出て、ページも止まるため）
+    _watchVideoErrors(remedy) {
+        if (this._unwatchVideoErrors) this._unwatchVideoErrors();
+        const video = this.video;
+        const generation = this.loadGeneration;
+        const onError = () => {
+            // 前の読み込みの動画のエラーが、後から届いた時は使わない
+            if (generation !== this.loadGeneration) return;
+            const detail = LipsyncEngine._videoErrorDetail(video);
+            this.log('動画エラー: ' + detail);
+            this.cleanup();
+            this.callbacks.onFileStatus?.('error', `動画のエラー: 動画を読めなくなりました（${detail}）。${remedy}`);
+            console.error('動画エラー:', detail);
+        };
+        video.addEventListener('error', onError);
+        this._unwatchVideoErrors = () => {
+            video.removeEventListener('error', onError);
+            this._unwatchVideoErrors = null;
+        };
     }
 
     _parseTrackJson(text) {
@@ -378,6 +438,25 @@ class LipsyncEngine {
         if (track && track.unreadableFrames > 0) {
             statusMsg += `（口の位置が読めないフレームが ${track.unreadableFrames} 個あります。そのフレームでは口を出しません）`;
         }
+        // mouth_track.json と動画が合っていない時は、そのまま使うが、知らせる（口の位置がずれるため）
+        const size = this._trackSize();
+        const videoWidth = this.video.videoWidth;
+        const videoHeight = this.video.videoHeight;
+        if (size && videoWidth && videoHeight && (size.width !== videoWidth || size.height !== videoHeight)) {
+            const ratio = size.width / size.height / (videoWidth / videoHeight);
+            if (Math.abs(ratio - 1) > 0.01) {
+                statusMsg += `（mouth_track.json は ${size.width}x${size.height} で、動画と縦横の比が違います。口の位置がずれることがあります）`;
+            } else {
+                this.log(`mouth_track.json の ${size.width}x${size.height} を、動画の大きさに合わせて使います`);
+            }
+        }
+        // 動画の方が長いと、終わりの方は、フレームの番号が mouth_track.json の始めに戻ってしまう。
+        // 1 フレームの違いは、書き出しの時に起きやすく（同梱のサンプルも、動画とトラックが 1 フレーム違う）、ずれも目立たないので知らせない
+        const trackFrames = this.trackData.frames.length;
+        const videoFrames = Math.round(this.video.duration * this._trackFps());
+        if (Number.isFinite(videoFrames) && videoFrames > trackFrames + 1) {
+            statusMsg += `（動画は ${videoFrames} フレームぶんの長さで、mouth_track.json の ${trackFrames} フレームより長いため、動画の終わりの ${videoFrames - trackFrames} フレームほどは、口の位置がずれます）`;
+        }
         this.callbacks.onFileStatus?.('success', statusMsg);
         this.callbacks.onSectionsVisibility?.(true);
 
@@ -394,6 +473,8 @@ class LipsyncEngine {
         // 読み込みの途中なら取り消す（その読み込みは、自分で作った物を片付けて抜ける）
         this.loadGeneration += 1;
         if (this._abortVideoWait) this._abortVideoWait();
+        // 動画を外す前に、エラーの見張りも外す
+        if (this._unwatchVideoErrors) this._unwatchVideoErrors();
         this.stop();
         if (this.videoUrl) {
             URL.revokeObjectURL(this.videoUrl);
@@ -461,6 +542,7 @@ class LipsyncEngine {
         this.volume = 0;
         this.envelope = 0;
         this.noiseFloor = 0.002;
+        this.quietFloor = 0.002;
         this.levelPeak = 0.02;
         this.smoothedHighRatio = 0;
         this.callbacks.onVolumeChange?.(0);
@@ -492,9 +574,27 @@ class LipsyncEngine {
             const rise = 0.01;
             this.noiseFloor = this.noiseFloor * (1 - rise) + this.envelope * rise;
         }
+        // 静かな時の音（部屋の雑音）の大きさ。下がる時は noiseFloor と同じく速く、上がる時は、ずっとゆっくり
+        if (this.envelope < this.quietFloor) {
+            const fall = 0.25;
+            this.quietFloor = this.quietFloor * (1 - fall) + this.envelope * fall;
+        } else {
+            const rise = 0.002;
+            this.quietFloor = this.quietFloor * (1 - rise) + this.envelope * rise;
+        }
 
         const peakDecay = 0.985;
         this.levelPeak = Math.max(this.envelope, this.levelPeak * peakDecay);
+        // 同じ大きさの声が続く時（のばした「あー」や、一定の値を渡す TTS）に、声の途中で口を閉じない。
+        // 前は、noiseFloor が声の大きさまで上がって、感度 50・rms 0.15 で約 5 秒、小さい声（0.02）では約 2 秒で閉じていた（今は約 22 秒・約 5 秒）。
+        // noiseFloor を、静かな時の音から、ピークまでの 4 割より上には上げない。話している間の noiseFloor は、それより低いので、
+        // 話し声の口の動きは変わらない。そのかわり、背景の雑音が急に大きくなった時（扇風機をつけた時など）に、
+        // 口が雑音で動く時間は延びる（感度 50 で約 2 秒から約 5 秒、感度 100 で約 4 秒から約 9 秒）
+        // TODO: 要確認 - 4 割・0.002 は、計算（tests/lipsync_engine_checks.mjs）だけで決めた値。実際のマイクで、のばした声と、背景の雑音が増えた時を確かめて調整する
+        const ceiling = this.quietFloor + (this.levelPeak - this.quietFloor) * 0.4;
+        if (this.noiseFloor > ceiling) {
+            this.noiseFloor = ceiling;
+        }
         const minRange = 0.006;
         if (this.levelPeak < this.noiseFloor + minRange) {
             this.levelPeak = this.noiseFloor + minRange;
@@ -762,6 +862,25 @@ class LipsyncEngine {
         return Number.isFinite(fps) && fps > 0 ? fps : 30;
     }
 
+    // mouth_track.json の座標の大きさ（口の位置を調べた動画の大きさ）。width・height が無い・正しくない時は null
+    _trackSize() {
+        const width = Number(this.trackData && this.trackData.width);
+        const height = Number(this.trackData && this.trackData.height);
+        const valid = (n) => Number.isFinite(n) && n > 0;
+        return valid(width) && valid(height) ? { width, height } : null;
+    }
+
+    // mouth_track.json の座標を、読み込んだ動画の大きさに合わせる倍率。本体（MotionPNGTuber）と同じく、
+    // 横と縦を別々に伸び縮みさせる（動画だけを縮めて書き出した時も、口がずれない。前は、座標をそのまま使ってずれていた）。
+    // width・height が無い時は、そのまま使う（前と同じ）
+    _trackScale() {
+        const size = this._trackSize();
+        const videoWidth = this.video ? this.video.videoWidth : 0;
+        const videoHeight = this.video ? this.video.videoHeight : 0;
+        if (!size || !videoWidth || !videoHeight) return { x: 1, y: 1 };
+        return { x: videoWidth / size.width, y: videoHeight / size.height };
+    }
+
     // 時刻（秒）から、mouth_track.json のフレームの番号を出す。
     // フレームのちょうど始まりの時刻でも、計算の誤差で 1 つ前の番号にならないように、少しだけ足す
     _frameIndexAt(time, totalFrames) {
@@ -820,7 +939,9 @@ class LipsyncEngine {
         const quad = frame.quad
             .slice(0, 4)
             .map((pt) => [LipsyncEngine._coord(pt[0]), LipsyncEngine._coord(pt[1])]);
-        const adjustedQuad = this.applyCalibrationToQuad(quad, data);
+        // キャリブレーションは mouth_track.json の座標で決めた値なので、当ててから、動画の大きさに合わせる
+        const scale = this._trackScale();
+        const adjustedQuad = this.applyCalibrationToQuad(quad, data).map(([x, y]) => [x * scale.x, y * scale.y]);
         this.drawWarpedSprite(sprite, adjustedQuad);
     }
 
@@ -978,6 +1099,76 @@ class LipsyncEngine {
         const hasBands = data.high !== undefined || data.low !== undefined;
         const highRatio = hasBands ? high / (low + high + 1e-6) : 0.5;
         return { rms, high, low, highRatio };
+    }
+
+    // 口の画像の組を選ぶ。folders は、口の画像を置いたフォルダごとの { folder, files: { closed, open, … } }。
+    // 本体（MotionPNGTuber）と同じく、open.png のあるフォルダを 1 組と数える: mouth/ の直下の 1 組（名前は Default）と、
+    // 「感情ごとの口」の、mouth/ の下のフォルダごとの組（mouth/Happy/・mouth/Sad/ など。名前はフォルダの名前）。
+    // open.png の無いフォルダ（控えなど）と、mouth/ の 2 段以上下のフォルダは、組にしない（本体と同じ）。
+    // Player は感情を切り替えないので、ふだんの顔の組を使う（本体の pick_mouth_set_for_label(…, "neutral") と同じ選び方:
+    // 名前が neutral・default・通常 などの組 → 名前にそれを含む組 → 名前順で最初の組）。
+    // 前は、ファイルの並びで最後に見つかった画像を使い、組の違う画像が混ざることもあった。
+    // 別々の mouth/ フォルダに組がある時（キャラクターのフォルダの親を選んだ時など）は選ばず、conflicts で返す
+    static _pickMouthSprites(folders) {
+        // 口の画像を使える場所: mouth という名前のフォルダ（無ければ、open_mouth のように mouth で終わる名前のフォルダ。
+        // mouth/ を含む場所の画像だけを集めているので、どちらかは必ずある）と、その直下のフォルダ（mouth/Happy/ など）。
+        // それより深いフォルダ（mouth/Happy/v1/ など）は、本体と同じく見ない（組が 1 つも無い時も、画像を集めない）
+        const places = [];
+        for (const entry of folders) {
+            const parts = entry.folder.split('/');
+            const lower = parts.map((part) => part.toLowerCase());
+            let at = lower.lastIndexOf('mouth');
+            const exact = at !== -1;
+            if (!exact) at = lower.map((part) => part.endsWith('mouth')).lastIndexOf(true);
+            const label = parts.slice(at).join('/'); // 知らせに書く名前（mouth・mouth/Happy など）
+            if (at === parts.length - 1) {
+                places.push({ ...entry, root: lower.join('/'), name: 'Default', direct: true, exact, label });
+            } else if (at === parts.length - 2) {
+                places.push({ ...entry, root: lower.slice(0, -1).join('/'), name: parts[at + 1], direct: false, exact, label });
+            }
+        }
+        // mouth という名前のフォルダがあれば、それだけを使う（本体が見るのは mouth/ だけで、backup_mouth/ などは見ない）
+        const preferExact = (list) => (list.some((place) => place.exact) ? list.filter((place) => place.exact) : list);
+        const sets = places.filter((place) => place.files.open);
+        if (sets.length === 0) {
+            // 組が無い（使える場所に open.png が無い）。足りない物を知らせるために、使える場所で見つかった画像を返す
+            const files = {};
+            for (const place of preferExact(places)) {
+                for (const [key, file] of Object.entries(place.files)) {
+                    if (!files[key]) files[key] = file;
+                }
+            }
+            return { files, conflicts: [] };
+        }
+
+        const usable = preferExact(sets);
+        const openByRoot = new Map();
+        for (const set of usable) {
+            if (!openByRoot.has(set.root)) openByRoot.set(set.root, set.files.open);
+        }
+        if (openByRoot.size > 1) return { files: {}, conflicts: [[...openByRoot.values()]] };
+
+        const wants = ['neutral', 'default', 'normal', '通常', '平常', '無感情', 'ニュートラル'];
+        const normalize = (text) => text.toLowerCase().replace(/\s+/g, '');
+        usable.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+        let chosen = null;
+        for (const want of wants) {
+            const hits = usable.filter((set) => normalize(set.name) === want);
+            // 同じ名前なら、本体と同じく、mouth/ の直下より、その名前のフォルダ（mouth/Default/）を使う
+            chosen = hits.find((set) => !set.direct) || hits[0] || null;
+            if (chosen) break;
+        }
+        if (!chosen) {
+            chosen = usable.find((set) => wants.some((want) => normalize(set.name).includes(want))) || usable[0];
+        }
+        return { files: chosen.files, conflicts: [], folder: chosen.folder, label: chosen.label };
+    }
+
+    // 動画のエラーの理由。error イベント自体には理由が入らない。理由は video.error にある
+    static _videoErrorDetail(video) {
+        const error = video && video.error;
+        if (!error) return 'unknown';
+        return error.message || 'code ' + error.code;
     }
 
     static _playErrorMessage(err) {

@@ -47,6 +47,10 @@ jobs:
       - name: Microphone start and stop
         run: node tests/audio_capture_checks.mjs
 
+      # The sound analysis inside audio-worklet.js (every input channel), with a fake AudioWorkletProcessor.
+      - name: Sound analysis
+        run: node tests/audio_worklet_checks.mjs
+
       # Loading, playback and drawing of LipsyncEngine, with a fake video, canvas and Image.
       - name: Player loading, playback and drawing
         run: node tests/lipsync_engine_checks.mjs

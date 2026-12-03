@@ -69,7 +69,10 @@ function setup({ location, secure, noMediaDevices = false, document, devices = [
     moduleUrls: [], // addModule に渡された URL
     states: [],
     errors: [],
+    disconnects: [], // onDisconnect の知らせ
     devicesLoaded: [], // onDevicesLoaded の呼び出し { list, active }
+    deviceChangeListeners: [], // devicechange の見張り
+    enumerateWaits: [], // enumerateDevices の待ち（検査の側で決める。空なら、すぐ答える）
   };
 
   class FakeNode {
@@ -122,9 +125,26 @@ function setup({ location, secure, noMediaDevices = false, document, devices = [
             env.micRequests.push({ constraints, ...answer });
             return answer.promise;
           },
-          enumerateDevices: async () => devices,
+          // 呼ばれた時の一覧を答える（待ちがあれば、それが済んでから）
+          enumerateDevices: () => {
+            const snapshot = devices.slice();
+            const wait = env.enumerateWaits.shift();
+            return wait ? wait.promise.then(() => snapshot) : Promise.resolve(snapshot);
+          },
+          addEventListener: (type, fn) => {
+            if (type === "devicechange") env.deviceChangeListeners.push(fn);
+          },
+          removeEventListener: (type, fn) => {
+            const i = env.deviceChangeListeners.indexOf(fn);
+            if (type === "devicechange" && i >= 0) env.deviceChangeListeners.splice(i, 1);
+          },
         },
       };
+  // マイクを抜き差しした時と同じ（一覧が変わり、ブラウザが devicechange を知らせる）
+  env.changeDevices = (list) => {
+    devices.splice(0, devices.length, ...list);
+    [...env.deviceChangeListeners].forEach((fn) => fn({ type: "devicechange" }));
+  };
 
   const globals = {
     navigator,
@@ -142,6 +162,7 @@ function setup({ location, secure, noMediaDevices = false, document, devices = [
   env.capture = new AudioCapture({
     onStateChange: (running) => env.states.push(running),
     onError: (message) => env.errors.push(message),
+    onDisconnect: (message) => env.disconnects.push(message),
     // vm の中で作った配列は、外の配列と比べられるように JSON で写す
     onDevicesLoaded: (list, active) => env.devicesLoaded.push({ list: JSON.parse(JSON.stringify(list)), active }),
   });
@@ -336,7 +357,8 @@ for (const [label, options, pattern] of [
   assert.deepEqual(env.devicesLoaded[0].list.map((d) => d.deviceId), [""]);
   assert.match(env.devicesLoaded[0].list[0].label, /既定のマイク/);
 }
-// 前に許可していれば、名前の付いた一覧を出す（マイクは開かない）
+// 前に許可していれば、名前の付いた一覧を出す（マイクは開かない）。
+// 「既定」の項目が無い時は、先頭に「既定のマイク」（deviceId は空）を足す（選んでいたマイクを抜いた時に、ほかのマイクで始め直せるように）
 {
   const env = setup({
     devices: [
@@ -346,7 +368,19 @@ for (const [label, options, pattern] of [
   });
   await env.capture.loadDevices();
   assert.equal(env.micRequests.length, 0);
-  assert.deepEqual(env.devicesLoaded[0].list.map((d) => d.label), ["USB マイク", "マイク 2"]);
+  assert.deepEqual(env.devicesLoaded[0].list.map((d) => d.label), ["既定のマイク", "USB マイク", "マイク 2"]);
+  assert.deepEqual(env.devicesLoaded[0].list.map((d) => d.deviceId), ["", "mic-1", "mic-2"]);
+}
+// Chrome のように「既定」（deviceId が default）の項目がある時は、足さない
+{
+  const env = setup({
+    devices: [
+      { kind: "audioinput", deviceId: "default", label: "既定 - USB マイク" },
+      { kind: "audioinput", deviceId: "mic-1", label: "USB マイク" },
+    ],
+  });
+  await env.capture.loadDevices();
+  assert.deepEqual(env.devicesLoaded[0].list.map((d) => d.deviceId), ["default", "mic-1"]);
 }
 // requestPermission: true なら、前のように先に許可を求め、そのためのマイクはすぐ止める
 {
@@ -378,7 +412,8 @@ for (const [label, options, pattern] of [
   env.capture.stop();
 }
 
-// 12. マイクが抜けたら（ended）、止めて「マイクを開始」に戻す。古いマイクの ended では、新しいマイクを止めない
+// 12. マイクが抜けたら（ended）、止めて「マイクを開始」に戻し、onDisconnect で知らせる（alert になる onError は使わない）。
+//     古いマイクの ended では、新しいマイクを止めない。自分で止めた時は知らせない
 {
   const env = setup();
   env.capture.start("mic-1");
@@ -389,6 +424,9 @@ for (const [label, options, pattern] of [
   assert.equal(env.capture.isRunning(), false);
   assert.deepEqual(env.states, [true, false]);
   assert.equal(env.contexts[0].closed, true);
+  assert.equal(env.disconnects.length, 1);
+  assert.match(env.disconnects[0], /^マイクが切れました（抜けたか、許可が取り消されました）/);
+  assert.deepEqual(env.errors, []);
 
   env.capture.start("mic-1");
   const second = new FakeStream();
@@ -398,6 +436,7 @@ for (const [label, options, pattern] of [
   assert.equal(env.capture.isRunning(), true);
   assert.equal(second.live, true);
   env.capture.stop();
+  assert.equal(env.disconnects.length, 1, "古いマイクの ended と、stop() では知らせない");
 }
 
 // 準備（audio-worklet.js の読み込み）を待つ間にマイクが抜けた時も、動いていることにしない
@@ -416,6 +455,7 @@ for (const [label, options, pattern] of [
   assert.equal(env.capture.isRunning(), false);
   assert.deepEqual(env.states, [false]);
   assert.match(env.errors[0], /マイクが切れました/);
+  assert.deepEqual(env.disconnects, [], "始められなかったことは onError で知らせる（2 回知らせない）");
   assert.equal(env.contexts[0].closed, true);
 }
 
@@ -443,6 +483,86 @@ for (const [label, options, pattern] of [
   assert.match(env.errors[0], /audio-worklet\.js を読み込めません/);
   assert.equal(env.capture.isRunning(), false);
   assert.equal(stream.live, false);
+}
+
+const micA = { kind: "audioinput", deviceId: "mic-A", label: "USB マイク A" };
+const micB = { kind: "audioinput", deviceId: "mic-B", label: "USB マイク B" };
+const lastIds = (env) => env.devicesLoaded.at(-1).list.map((d) => d.deviceId);
+
+// 14. 一覧を出した後に、マイクを抜き差しした時（devicechange）は、一覧を知らせ直す。見張りは 1 つだけで、destroy() で外す
+//     （前は、ページを開いた時と、マイクを始めた時しか一覧を作らず、つなぎ替えたマイクを選べなかった）
+{
+  const env = setup({ devices: [micA] });
+  await env.capture.loadDevices();
+  await env.capture.loadDevices();
+  assert.equal(env.deviceChangeListeners.length, 1, "何度呼んでも、見張りは 1 つ");
+  env.changeDevices([micB]);
+  await settle();
+  assert.deepEqual(lastIds(env), ["", "mic-B"], "抜いたマイクは消え、つないだマイクが出る");
+  env.capture.destroy();
+  assert.equal(env.deviceChangeListeners.length, 0);
+}
+
+// 15. A で始める → A を抜く → B をつなぐ。抜けた時と、始められなかった時に一覧を取り直すので、B を選んで始め直せる
+//     （抜き差しを知らせないブラウザや、知らせる前に「マイクを開始」を押した時も）
+{
+  const devices = [micA];
+  const env = setup({ devices });
+  await env.capture.loadDevices();
+  env.capture.start("mic-A");
+  const streamA = new FakeStream("mic-A");
+  env.micRequests[0].resolve(streamA);
+  await settle();
+  devices.splice(0, devices.length, micB); // 知らせ（devicechange）は来ない
+  streamA.tracks[0].end();
+  await settle();
+  assert.equal(env.capture.isRunning(), false);
+  assert.deepEqual(lastIds(env), ["", "mic-B"], "抜けた時に、一覧を取り直す");
+
+  // 画面がまだ A を選んでいる間に押した: 始められず、一覧を取り直す
+  const loadedBefore = env.devicesLoaded.length;
+  env.capture.start("mic-A");
+  env.micRequests[1].reject(Object.assign(new Error(""), { name: "OverconstrainedError" }));
+  await settle();
+  assert.match(env.errors.at(-1), /選んだマイクが見つかりません/);
+  assert.equal(env.devicesLoaded.length, loadedBefore + 1, "始められなかった時に、一覧を取り直す");
+  assert.deepEqual(lastIds(env), ["", "mic-B"]);
+
+  env.capture.start("mic-B");
+  assert.deepEqual(JSON.parse(JSON.stringify(env.micRequests[2].constraints)), { audio: { deviceId: { exact: "mic-B" } } });
+  env.micRequests[2].resolve(new FakeStream("mic-B"));
+  await settle();
+  assert.equal(env.capture.isRunning(), true);
+  assert.equal(env.devicesLoaded.at(-1).active, "mic-B");
+  env.capture.destroy();
+  assert.equal(env.capture.isRunning(), false);
+}
+
+// 16. 一覧の取り直しが重なった時は、後から始めた物だけを知らせる（古い一覧で上書きしない）。
+//     destroy() の後は、取り直しの途中の一覧も知らせない
+{
+  const devices = [micA];
+  const env = setup({ devices });
+  const slow = deferred();
+  const fast = deferred();
+  env.enumerateWaits.push(slow, fast);
+  const first = env.capture.loadDevices(); // A の一覧（遅れて答える）
+  devices.splice(0, devices.length, micB);
+  const second = env.capture.loadDevices(); // B の一覧
+  fast.resolve();
+  await second;
+  slow.resolve();
+  await first;
+  assert.equal(env.devicesLoaded.length, 1);
+  assert.deepEqual(lastIds(env), ["", "mic-B"]);
+
+  const pending = deferred();
+  env.enumerateWaits.push(pending);
+  const loading = env.capture.loadDevices();
+  env.capture.destroy();
+  pending.resolve();
+  await loading;
+  assert.equal(env.devicesLoaded.length, 1, "destroy() の後は知らせない");
 }
 
 console.log("audio capture checks passed");
