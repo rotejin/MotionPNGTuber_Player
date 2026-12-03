@@ -9,7 +9,7 @@
 - index.html に、外への読み込み・通信をブラウザに止めさせる設定（CSP）がある
 - スクリプトに、文字列をプログラムとして実行する書き方（eval など）がない
 - assets/ のサンプルに、必要なファイルがそろっていて、ほかのファイルやリンクがない
-- mouth_track.json が JSON として読めて、項目の型が正しい
+- mouth_track.json が JSON として読めて（ブラウザの JSON.parse が読めない NaN・Infinity もない）、項目の型が正しい
 - 文書の中の、リポジトリ内へのリンクの先がある（大文字小文字も同じ）
 """
 import html.parser
@@ -61,6 +61,15 @@ def is_external(url):
         return True
     match = re.match(r"([a-zA-Z][a-zA-Z0-9+.-]*):", value)
     return bool(match) and match.group(1).lower() not in ("data", "blob")
+
+
+def reject_constant(name):
+    """json の parse_constant に渡す。NaN・Infinity・-Infinity を、JSON として読めない物にする。
+
+    Python の json は、これらを既定で書き、読みもするが、JSON の値ではない。プレイヤー（lipsync.js の JSON.parse）は、
+    1 つでもあると、ファイル全体を読めない。
+    """
+    raise ValueError(name + " は JSON の値ではなく、ブラウザで読めません")
 
 
 def is_number(value):
@@ -326,7 +335,7 @@ class Checker:
     def check_track(self, path, where):
         try:
             with open(path, encoding="utf-8") as f:
-                data = json.load(f)
+                data = json.load(f, parse_constant=reject_constant)
         except (ValueError, UnicodeDecodeError) as e:
             self.problem(where + ": JSON として読めません（" + str(e) + "）")
             return

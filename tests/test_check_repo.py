@@ -254,6 +254,20 @@ class CheckRepoTest(unittest.TestCase):
         self.write("assets/sample1/mouth_track.json", "{")
         self.assertFinds("JSON として読めません")
 
+    def test_track_with_values_browsers_cannot_read(self):
+        # Python の json は NaN・Infinity を書き・読むが、プレイヤーの JSON.parse は、ファイル全体を読めない。
+        # 型を調べない所（知らない項目・口を出さないフレーム）にあっても見つける
+        nan_quad = [[float("nan"), 10]] + QUAD[1:]
+        for label, changes, fragment in (
+            ("知らない項目に NaN", {"note": float("nan")}, "NaN は JSON の値ではなく"),
+            ("口を出さないフレームに NaN", {"frames": [{"quad": QUAD, "valid": True}, {"quad": nan_quad, "valid": False}]}, "NaN は JSON の値ではなく"),
+            ("知らない項目に Infinity", {"note": float("inf")}, "Infinity は JSON の値ではなく"),
+            ("fps に -Infinity", {"fps": float("-inf")}, "-Infinity は JSON の値ではなく"),
+        ):
+            with self.subTest(label=label):
+                self.track(**changes)  # json.dumps は、既定で NaN・Infinity をそのまま書く
+                self.assertFinds(fragment)
+
     def test_track_types(self):
         for changes, fragment in (
             ({"fps": "abc"}, "fps は正の数"),
