@@ -1110,36 +1110,38 @@ class LipsyncEngine {
     // 前は、ファイルの並びで最後に見つかった画像を使い、組の違う画像が混ざることもあった。
     // 別々の mouth/ フォルダに組がある時（キャラクターのフォルダの親を選んだ時など）は選ばず、conflicts で返す
     static _pickMouthSprites(folders) {
-        const sets = [];
+        // 口の画像を使える場所: mouth という名前のフォルダ（無ければ、open_mouth のように mouth で終わる名前のフォルダ。
+        // mouth/ を含む場所の画像だけを集めているので、どちらかは必ずある）と、その直下のフォルダ（mouth/Happy/ など）。
+        // それより深いフォルダ（mouth/Happy/v1/ など）は、本体と同じく見ない（組が 1 つも無い時も、画像を集めない）
+        const places = [];
         for (const entry of folders) {
-            if (!entry.files.open) continue;
             const parts = entry.folder.split('/');
             const lower = parts.map((part) => part.toLowerCase());
-            // mouth という名前のフォルダ（無ければ、open_mouth のように mouth で終わる名前のフォルダ。
-            // mouth/ を含む場所の画像だけを集めているので、どちらかは必ずある）
             let at = lower.lastIndexOf('mouth');
             const exact = at !== -1;
             if (!exact) at = lower.map((part) => part.endsWith('mouth')).lastIndexOf(true);
             const label = parts.slice(at).join('/'); // 知らせに書く名前（mouth・mouth/Happy など）
             if (at === parts.length - 1) {
-                sets.push({ ...entry, root: lower.join('/'), name: 'Default', direct: true, exact, label });
+                places.push({ ...entry, root: lower.join('/'), name: 'Default', direct: true, exact, label });
             } else if (at === parts.length - 2) {
-                sets.push({ ...entry, root: lower.slice(0, -1).join('/'), name: parts[at + 1], direct: false, exact, label });
+                places.push({ ...entry, root: lower.slice(0, -1).join('/'), name: parts[at + 1], direct: false, exact, label });
             }
         }
+        // mouth という名前のフォルダがあれば、それだけを使う（本体が見るのは mouth/ だけで、backup_mouth/ などは見ない）
+        const preferExact = (list) => (list.some((place) => place.exact) ? list.filter((place) => place.exact) : list);
+        const sets = places.filter((place) => place.files.open);
         if (sets.length === 0) {
-            // 組が無い（open.png が無い）。足りない物を知らせるために、見つかった画像を返す
+            // 組が無い（使える場所に open.png が無い）。足りない物を知らせるために、使える場所で見つかった画像を返す
             const files = {};
-            for (const entry of folders) {
-                for (const [key, file] of Object.entries(entry.files)) {
+            for (const place of preferExact(places)) {
+                for (const [key, file] of Object.entries(place.files)) {
                     if (!files[key]) files[key] = file;
                 }
             }
             return { files, conflicts: [] };
         }
 
-        // mouth という名前のフォルダの組があれば、それだけを使う（本体が見るのは mouth/ だけで、backup_mouth/ などは見ない）
-        const usable = sets.some((set) => set.exact) ? sets.filter((set) => set.exact) : sets;
+        const usable = preferExact(sets);
         const openByRoot = new Map();
         for (const set of usable) {
             if (!openByRoot.has(set.root)) openByRoot.set(set.root, set.files.open);

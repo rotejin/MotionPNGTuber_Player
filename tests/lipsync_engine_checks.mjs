@@ -713,6 +713,22 @@ for (const [label, files, dir, keys] of [
   await settle();
   assert.equal(lastStatus(env), "不足: mouth/Happy/closed.png");
 }
+// 組が 1 つも無い時も、mouth/ の下の 2 段目より深いフォルダ（mouth/Happy/v1/ など）の画像は使わない（本体も見ない深さ）。
+// 前は、組が無い時は、どの深さの画像も集めていたため、2 段下の画像で「読み込み完了」になり、別々のフォルダの画像が混ざっていた。
+// mouth という名前のフォルダがあれば、backup_mouth/ などの画像は数えない（組を選ぶ時と同じ）
+for (const [label, files, expected] of [
+  ["2 段下にしか無い", [...base("A"), ...sprites("A/mouth/Happy/v1")], "不足: mouth/closed.png, mouth/open.png"],
+  ["2 段下の別々のフォルダ", [...base("A"), ...sprites("A/mouth/Happy/v1", ["open"]), ...sprites("A/mouth/Sad/v2", ["closed"])], "不足: mouth/closed.png, mouth/open.png"],
+  ["closed.png は mouth/、open.png は 2 段下", [...base("A"), ...sprites("A/mouth", ["closed"]), ...sprites("A/mouth/Happy/v1", ["open"])], "不足: mouth/open.png"],
+  ["backup_mouth/ の closed.png は数えない", [...base("A"), ...sprites("A/mouth", ["half"]), ...sprites("A/backup_mouth", ["closed"])], "不足: mouth/closed.png, mouth/open.png"],
+]) {
+  const env = setup();
+  await env.engine.loadFiles(files);
+  await settle();
+  assert.equal(lastStatus(env), expected, label);
+  assert.equal(env.engine.trackData, null, label);
+  assert.equal(env.created.length, 0, label + ": 読み込まない");
+}
 
 // 17. 読み込んだ後に動画のエラーになった時（再生の途中で壊れたところに来た・HTTP で取れなくなった時など）は、
 //     止めて、データを外して知らせる（onFileStatus。alert になる onError は使わない）。
