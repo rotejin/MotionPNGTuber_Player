@@ -21,6 +21,8 @@ class AudioCapture {
      * @param {Function} callbacks.onStateChange - 状態変更時 (isRunning: boolean)
      * @param {Function} callbacks.onDevicesLoaded - デバイス一覧取得時 (devices: Array, activeDeviceId: string|null)
      * @param {Function} callbacks.onError - エラー発生時 (message: string)
+     * @param {Function} [callbacks.onDisconnect] - 使っていたマイクが切れた時（抜けた・許可が取り消された）。
+     *     onStateChange(false) の後に呼ぶ (message: string)。自分で止めた時（stop()）は呼ばない
      */
     constructor(callbacks = {}) {
         this.callbacks = callbacks;
@@ -38,6 +40,11 @@ class AudioCapture {
 
         // 設定
         this.hqAudioEnabled = false;
+
+        // マイクの一覧。抜き差し（devicechange）の見張り { mediaDevices, listener } と、
+        // 一覧の取り直しの世代（古い一覧を、後から知らせないため）
+        this.deviceWatch = null;
+        this.devicesGeneration = 0;
     }
 
     setHQAudioEnabled(enabled) {
@@ -47,13 +54,17 @@ class AudioCapture {
     // マイクの一覧を知らせる（onDevicesLoaded）。許可の画面は出さない:
     // 許可がまだの時は、ブラウザがマイクの名前を教えないので、「既定のマイク」だけになる。
     // 「マイクを開始」で許可された後に、名前の付いた一覧を知らせ直す。
-    // requestPermission: true の時は、前のように、先に許可を求めてから一覧を出す
+    // requestPermission: true の時は、前のように、先に許可を求めてから一覧を出す。
+    // 一度呼ぶと、マイクの抜き差しでも一覧を知らせ直す（destroy() で止める）
     async loadDevices({ requestPermission = false } = {}) {
         const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
         if (!mediaDevices || typeof mediaDevices.enumerateDevices !== 'function') {
             this.callbacks.onDevicesLoaded?.([], null);
             return;
         }
+        this.watchDeviceChanges(mediaDevices);
+        // 抜き差しが続くと、取り直しが重なる。後から始めた物だけを知らせる
+        const generation = ++this.devicesGeneration;
         try {
             if (requestPermission) {
                 const stream = await mediaDevices.getUserMedia({ audio: true });
@@ -61,6 +72,7 @@ class AudioCapture {
             }
 
             const devices = await mediaDevices.enumerateDevices();
+            if (generation !== this.devicesGeneration) return;
             const audioInputs = devices.filter((d) => d.kind === 'audioinput');
 
             let deviceList = audioInputs.map((device, i) => ({
@@ -69,12 +81,39 @@ class AudioCapture {
             }));
             if (deviceList.length > 0 && deviceList.every((d) => !d.deviceId)) {
                 deviceList = [{ deviceId: '', label: '既定のマイク（許可の後に一覧が出ます）' }];
+            } else if (deviceList.length > 0 && !deviceList.some((d) => d.deviceId === 'default')) {
+                // 「既定」の項目が無いブラウザでも（Chrome にはある）、既定のマイクを選べるようにする。
+                // 選んでいたマイクを抜いた時に、ほかのマイクで始め直せるように
+                deviceList.unshift({ deviceId: '', label: '既定のマイク' });
             }
             this.callbacks.onDevicesLoaded?.(deviceList, this.activeDeviceId());
         } catch (err) {
+            if (generation !== this.devicesGeneration) return;
             console.error('マイクの一覧を取れません:', err);
             this.callbacks.onDevicesLoaded?.([], null);
         }
+    }
+
+    // マイクを抜き差しした時に、一覧を知らせ直す（ブラウザは、マイクの使用を許可したページにだけ知らせる）。
+    // 前は、ページを開いた時と、マイクを始めた時にしか一覧を作らず、抜いたマイクが一覧に残り、
+    // つなぎ替えたマイクは一覧に出なかった（選び直せず、ページを開き直すしかなかった）
+    watchDeviceChanges(mediaDevices) {
+        if (this.deviceWatch || typeof mediaDevices.addEventListener !== 'function') return;
+        const listener = () => this.loadDevices();
+        mediaDevices.addEventListener('devicechange', listener);
+        this.deviceWatch = { mediaDevices, listener };
+    }
+
+    // 使い終わった時に呼ぶ（ほかのアプリに組み込み、作り直す時など）。
+    // マイクを止め、抜き差しの見張りも外す。destroy() の後は使えない
+    destroy() {
+        this.stop();
+        if (this.deviceWatch) {
+            this.deviceWatch.mediaDevices.removeEventListener('devicechange', this.deviceWatch.listener);
+            this.deviceWatch = null;
+        }
+        // 一覧の取り直しの途中なら、その結果も知らせない
+        this.devicesGeneration += 1;
     }
 
     // 使っているマイクの deviceId（使っていない時は null）
@@ -180,8 +219,14 @@ class AudioCapture {
             for (const track of started.getTracks()) {
                 track.addEventListener?.('ended', () => {
                     if (this.micStream !== started) return;
-                    console.warn('マイクが切れました（抜けたか、許可が取り消されました）');
+                    const message = 'マイクが切れました（抜けたか、許可が取り消されました）。マイクを確かめて「マイクを開始」を押してください';
+                    console.warn(message);
                     this.stop();
+                    // 知らせる（前は「マイクを開始」に戻るだけで、なぜ止まったかが分からなかった）。
+                    // onError ではなく別にする（ページでは onError は alert で、配信の画面に出て、ページも止まるため）
+                    this.callbacks.onDisconnect?.(message);
+                    // 抜けたマイクを一覧から外す（抜き差しの知らせが来ないブラウザでも）
+                    this.loadDevices();
                 });
             }
             this.callbacks.onStateChange?.(true);
@@ -195,6 +240,8 @@ class AudioCapture {
             console.error('マイク開始エラー:', err);
             this.starting = false;
             this.callbacks.onStateChange?.(false);
+            // 選んだマイクが抜けていた時などに、一覧を今の物にする（「一覧から選び直してください」と知らせるので）
+            this.loadDevices();
             this.callbacks.onError?.(AudioCapture.describeError(err));
         }
     }

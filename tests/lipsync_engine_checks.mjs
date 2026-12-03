@@ -47,6 +47,7 @@ function setup({ options = {}, httpFiles = {} } = {}) {
       this.depth = 0; // save() したまま戻していない数
       this.draws = 0;
       this.failNextDraw = false;
+      this.points = []; // 最後に描いた口の、描く先の点（moveTo・lineTo。clearRect で空にする）
     }
     save() {
       this.depth += 1;
@@ -55,10 +56,16 @@ function setup({ options = {}, httpFiles = {} } = {}) {
       this.depth -= 1;
     }
     setTransform() {}
-    clearRect() {}
+    clearRect() {
+      this.points = [];
+    }
     beginPath() {}
-    moveTo() {}
-    lineTo() {}
+    moveTo(x, y) {
+      this.points.push([x, y]);
+    }
+    lineTo(x, y) {
+      this.points.push([x, y]);
+    }
     closePath() {}
     clip() {}
     drawImage() {
@@ -114,8 +121,10 @@ function setup({ options = {}, httpFiles = {} } = {}) {
         } else {
           this.error = null;
           this.readyState = 4;
-          this.videoWidth = 100;
-          this.videoHeight = 100;
+          // 動画の大きさと長さ（検査の側で file() に書けば、それを使う。長さは、書かなければ分からないまま）
+          this.videoWidth = (file && file.videoWidth) || 100;
+          this.videoHeight = (file && file.videoHeight) || 100;
+          this.duration = file && file.duration !== undefined ? file.duration : NaN;
           this.dispatch("loadeddata");
           this.dispatch("canplaythrough");
         }
@@ -239,11 +248,13 @@ function setup({ options = {}, httpFiles = {} } = {}) {
   return env;
 }
 
-const file = (rel, { content = "", broken = false } = {}) => ({
+// rest: 偽の動画の大きさ・長さ（videoWidth・videoHeight・duration）など
+const file = (rel, { content = "", broken = false, ...rest } = {}) => ({
   name: rel.split("/").pop(),
   webkitRelativePath: rel,
   broken,
   text: async () => content,
+  ...rest,
 });
 // フォルダを選んだ時と同じ形の File の一覧（prefix はフォルダの名前）
 function folder(prefix, { track = goodTrack(), video = {}, sprites = {} } = {}) {
@@ -256,6 +267,9 @@ function folder(prefix, { track = goodTrack(), video = {}, sprites = {} } = {}) 
 }
 
 const callsOf = (env, name) => env.calls.filter((c) => c[0] === name);
+// 動画に付いているリスナーの数（種類ごと。0 の種類は出さない）
+const videoListeners = (env) =>
+  Object.fromEntries(Object.entries(env.video.listeners).filter(([, list]) => list.length).map(([type, list]) => [type, list.length]));
 const lastStatus = (env) => callsOf(env, "status").at(-1)?.[2] ?? "";
 const errorsOf = (env) => callsOf(env, "error").map((c) => c[1]);
 const playingOf = (env) => callsOf(env, "playing").map((c) => c[1]);
@@ -381,7 +395,8 @@ for (const [label, opts, pattern] of [
     assert.ok(env.urls.get(url).webkitRelativePath.startsWith("B/"));
   }
   assert.deepEqual(leakedUrls(env), []);
-  assert.equal(env.video.listenerCount(), 0);
+  // 残るのは、使っている動画（B）のエラーの見張りの 1 つだけ（A の読み込みを待つためのリスナーは残さない）
+  assert.deepEqual(videoListeners(env), { error: 1 });
   env.engine.stop();
 }
 // 読み込みの途中で cleanup() した時も、その読み込みは待ったままにならず、何も残さない
@@ -601,6 +616,259 @@ for (const hq of [false, true]) {
     if (env.engine.lastFrameIndex !== k) wrong.push(k);
   }
   assert.deepEqual(wrong, []);
+}
+
+// 15. 必須のファイルが足りないフォルダを選び直した時も、前の再生・読み込みを止めて、前のデータを外す
+//     （前は、足りない時は何もせずに抜けていて、読み込みの途中だった前のフォルダが、後から「読み込み完了」を出し、
+//     選び直したフォルダのエラーの知らせを消していた）
+const withoutOpen = (prefix) => folder(prefix).filter((f) => !f.webkitRelativePath.endsWith("mouth/open.png"));
+for (const [label, files, message] of [
+  ["open.png が無い", withoutOpen("B"), "不足: mouth/open.png"],
+  ["空の一覧", [], "不足: *_mouthless.mp4, mouth_track.json, mouth/closed.png, mouth/open.png"],
+]) {
+  const env = await loaded("A");
+  await env.engine.start();
+  await settle();
+  env.calls.length = 0;
+  await env.engine.loadFiles(files);
+  await settle();
+  assert.deepEqual(callsOf(env, "status").map((c) => c.slice(1)), [["error", message]], label);
+  assert.equal(env.engine.isRunning, false, label + ": 再生を止める");
+  assert.equal(env.engine.trackData, null, label + ": 前のデータを外す");
+  assert.equal(env.video.src, "", label + ": 動画も外す");
+  assert.deepEqual(videoListeners(env), {}, label);
+  assert.deepEqual(leakedUrls(env), [], label);
+  await env.engine.start();
+  assert.deepEqual(errorsOf(env), ["先にデータフォルダを選択してください"], label);
+}
+{
+  const env = setup();
+  const first = env.engine.loadFiles(folder("A"));
+  const second = env.engine.loadFiles(withoutOpen("B"));
+  await Promise.all([first, second]);
+  await settle();
+  assert.deepEqual(callsOf(env, "status").map((c) => c[2]), ["不足: mouth/open.png"], "前の読み込みの「読み込み完了」は届かない");
+  assert.equal(env.engine.trackData, null);
+  assert.deepEqual(videoListeners(env), {});
+  assert.deepEqual(leakedUrls(env), []);
+}
+
+// 16. 同じ種類のファイルが 2 つ以上ある時（キャラクターのフォルダの親を選んだ時など）は、混ぜて読み込まずに知らせる
+//     （前は、後から見つかった物を使い、2 体のファイルが混ざったまま「読み込み完了」になっていた）
+const sprites = (dir, keys = ["closed", "open", "half", "e", "u"]) => keys.map((key) => file(`${dir}/${key}.png`));
+for (const [label, files, pattern] of [
+  ["2 体ぶん", [...folder("chars/A"), ...folder("chars/B")], /chars\/A\/mouth_track\.json と chars\/B\/mouth_track\.json/],
+  ["2 体ぶん（片方に u.png が無い）", [...folder("chars/A"), ...folder("chars/B").filter((f) => f.name !== "u.png")], /chars\/A\/a_mouthless_h264\.mp4 と chars\/B\/a_mouthless_h264\.mp4/],
+  ["2 体ぶん（片方は口の画像だけ）", [...folder("chars/A"), ...sprites("chars/B/mouth")], /chars\/A\/mouth\/open\.png と chars\/B\/mouth\/open\.png/],
+  ["2 体ぶん（感情ごとの口）", [...folder("chars/A"), ...sprites("chars/B/mouth/Happy")], /chars\/A\/mouth\/open\.png と chars\/B\/mouth\/Happy\/open\.png/],
+]) {
+  const env = await loaded("X");
+  env.calls.length = 0;
+  await env.engine.loadFiles(files);
+  await settle();
+  assert.match(lastStatus(env), /どれを使うか決められません/, label);
+  assert.match(lastStatus(env), pattern, label);
+  assert.equal(env.engine.trackData, null, label);
+  assert.ok(!env.created.some((url) => files.includes(env.urls.get(url))), label + ": 読み込まない");
+}
+// h264 の動画と、そうでない動画が 1 つずつなら、今までどおり h264 の方を使う（本体が書き出すフォルダは、この形）
+{
+  const env = setup();
+  await env.engine.loadFiles([file("A/a_mouthless.mp4"), ...folder("A")]);
+  await settle();
+  assert.match(lastStatus(env), /読み込み完了/);
+  assert.equal(env.urls.get(env.engine.videoUrl).name, "a_mouthless_h264.mp4");
+  env.engine.stop();
+}
+
+// 16b. 本体（MotionPNGTuber）の「感情ごとの口」（mouth/ の下のフォルダごとに 1 組）も読める。
+//      ふだんの顔の組を 1 つ選び、ほかの組の画像を混ぜない。open.png の無いフォルダ（控えなど）は組にしない
+const usedSprites = (env) =>
+  Object.fromEntries(Object.entries(env.engine.mouthSpriteUrls).map(([key, url]) => [key, env.urls.get(url).webkitRelativePath]));
+const base = (dir) => folder(dir).filter((f) => !f.webkitRelativePath.includes("/mouth/"));
+for (const [label, files, dir, keys] of [
+  ["mouth/ の直下と、感情ごとの組", [...folder("A"), ...sprites("A/mouth/Happy")], "A/mouth"],
+  ["Neutral の組", [...base("A"), ...sprites("A/mouth/Happy"), ...sprites("A/mouth/Neutral")], "A/mouth/Neutral"],
+  ["Default の組（mouth/ の直下より先）", [...folder("A"), ...sprites("A/mouth/Default", ["closed", "open"])], "A/mouth/Default", ["closed", "open"]],
+  ["日本語の名前（通常）", [...base("A"), ...sprites("A/mouth/笑顔"), ...sprites("A/mouth/通常")], "A/mouth/通常"],
+  ["名前に含む（MyNormal）", [...base("A"), ...sprites("A/mouth/Angry"), ...sprites("A/mouth/MyNormal")], "A/mouth/MyNormal"],
+  ["ふだんの顔の組が無い時は、名前順で最初の組", [...base("A"), ...sprites("A/mouth/Sad"), ...sprites("A/mouth/Happy")], "A/mouth/Happy"],
+  ["ほかの組の画像を混ぜない", [...base("A"), ...sprites("A/mouth/Angry", ["closed", "open"]), ...sprites("A/mouth/Happy")], "A/mouth/Angry", ["closed", "open"]],
+  ["mouth/ の中の古い控え（open.png が無い）", [...folder("A"), file("A/mouth/old/closed.png")], "A/mouth"],
+  ["mouth/ の 2 段下は組にしない", [...folder("A"), ...sprites("A/mouth/Happy/v1")], "A/mouth"],
+  ["mouth 以外の backup_mouth/ は見ない", [...folder("A"), ...sprites("A/backup_mouth")], "A/mouth"],
+]) {
+  const env = setup();
+  await env.engine.loadFiles(files);
+  await settle();
+  assert.match(lastStatus(env), /読み込み完了/, label);
+  const expected = Object.fromEntries((keys || ["closed", "open", "half", "e", "u"]).map((key) => [key, `${dir}/${key}.png`]));
+  assert.deepEqual(usedSprites(env), expected, label);
+  env.engine.stop();
+}
+// 選んだ組に closed.png が無い時は、その組のフォルダの名前で知らせる
+{
+  const env = setup();
+  await env.engine.loadFiles([...base("A"), ...sprites("A/mouth/Happy", ["open"]), ...sprites("A/mouth/Sad")]);
+  await settle();
+  assert.equal(lastStatus(env), "不足: mouth/Happy/closed.png");
+}
+
+// 17. 読み込んだ後に動画のエラーになった時（再生の途中で壊れたところに来た・HTTP で取れなくなった時など）は、
+//     止めて、データを外して知らせる（onFileStatus。alert になる onError は使わない）。
+//     前は、読み込みを待つ間しか見ておらず、「再生中」のまま、知らせも出なかった
+const breakVideo = (env) => {
+  env.video.error = { code: 3, message: "PIPELINE_ERROR_DECODE" };
+  env.video.paused = true;
+  env.video.dispatch("error");
+};
+{
+  const env = await loaded("A");
+  await env.engine.start();
+  await settle();
+  env.calls.length = 0;
+  breakVideo(env);
+  await settle();
+  assert.equal(env.engine.isRunning, false);
+  assert.deepEqual(playingOf(env), [false], "「開始」を押せる状態に戻す");
+  assert.equal(env.engine.statusInterval, null, "状態表示のタイマーも止める");
+  assert.match(lastStatus(env), /^動画のエラー: .*PIPELINE_ERROR_DECODE.*データフォルダを選び直してください$/);
+  assert.deepEqual(errorsOf(env), [], "alert（onError）は出さない");
+  assert.equal(env.engine.trackData, null);
+  assert.equal(env.video.src, "");
+  assert.deepEqual(videoListeners(env), {});
+  assert.deepEqual(leakedUrls(env), []);
+  await env.engine.start();
+  assert.deepEqual(errorsOf(env), ["先にデータフォルダを選択してください"], "読めなくなった動画で「開始」しない");
+}
+{
+  // URL で指定したアセット（assets）では、ページを開き直すよう知らせる
+  const httpFiles = { "/c/track.json": { content: JSON.stringify(goodTrack()) } };
+  const assets = { video: "/c/v_mouthless_h264.mp4", track: "/c/track.json", mouth_closed: "/c/closed.png", mouth_open: "/c/open.png" };
+  const env = setup({ options: { assets }, httpFiles });
+  await settle();
+  assert.equal(env.engine.isRunning, true);
+  breakVideo(env);
+  await settle();
+  assert.equal(env.engine.isRunning, false);
+  assert.match(lastStatus(env), /^動画のエラー: .*ページを開き直してください$/);
+}
+{
+  // 読み込みの途中（動画の準備ができた後、mouth_track.json を読む間）に動画のエラーになった時も、「読み込み完了」にしない
+  const env = setup();
+  let finishText = null;
+  const files = folder("A").map((f) =>
+    f.name === "mouth_track.json" ? { ...f, text: () => new Promise((done) => (finishText = () => done(JSON.stringify(goodTrack())))) } : f
+  );
+  const loading = env.engine.loadFiles(files);
+  await settle();
+  assert.equal(typeof finishText, "function", "mouth_track.json を読んでいる");
+  breakVideo(env);
+  finishText();
+  await loading;
+  await settle();
+  assert.deepEqual(callsOf(env, "status").map((c) => c[1]), ["error"]);
+  assert.match(lastStatus(env), /^動画のエラー: /);
+  assert.equal(env.engine.trackData, null);
+  assert.deepEqual(leakedUrls(env), []);
+}
+{
+  // 次のフォルダに読み込み直した後に、前の動画のエラーが届いても、使っている物は外さない
+  const env = await loaded("A");
+  const previousWatcher = env.video.listeners.error[0];
+  await env.engine.loadFiles(folder("B"));
+  await settle();
+  env.calls.length = 0;
+  previousWatcher({ type: "error" });
+  assert.deepEqual(callsOf(env, "status"), []);
+  assert.notEqual(env.engine.trackData, null);
+  env.engine.stop();
+}
+
+// 18. HQ Audio: 同じ大きさの声が続いても（のばした「あー」や、一定の値を渡す TTS）、声の途中で口を閉じない。
+//     前は、感度 50・rms 0.15 で約 5 秒（ここでは 320 回目ほど）で閉じていた
+function hqFeeder(env) {
+  env.engine.setHQAudioEnabled(true);
+  // rmsAt(秒) の音を、1 秒に 60 回（audio-worklet.js と同じ）渡して、口の状態の列を返す
+  return (rmsAt, seconds) => {
+    const states = [];
+    for (let i = 0; i < seconds * 60; i += 1) {
+      env.engine.lastMouthChange = -1e9;
+      env.engine.processAudioData({ rms: rmsAt(i / 60) });
+      states.push(env.engine.mouthState);
+    }
+    return states;
+  };
+}
+{
+  const feed = hqFeeder(await loaded("A"));
+  const steady = feed(() => 0.15, 15);
+  assert.ok(steady.slice(12).every((s) => s !== "closed"), "一定の声の 15 秒の間、閉じない");
+  assert.equal(feed(() => 0.002, 0.5).at(-1), "closed", "声が止まれば閉じる");
+  // 息つぎ（短い無音）の後は、また長くのばせる
+  const shimmer = feed((t) => 0.15 * (1 + 0.05 * Math.sin(2 * Math.PI * 5 * t)), 15);
+  const openRatio = shimmer.filter((s) => s !== "closed").length / shimmer.length;
+  assert.ok(openRatio > 0.9, "声の大きさが ±5% 揺れても、ほとんど閉じない: " + openRatio);
+  assert.equal(feed(() => 0.002, 0.5).at(-1), "closed");
+}
+{
+  // 背景の雑音が急に大きくなった時は、しばらく口が動いても、やがて閉じる（雑音に反応し続けない）
+  const feed = hqFeeder(await loaded("A"));
+  feed(() => 0.003, 5);
+  const noise = feed((t) => 0.02 * (1 + 0.05 * Math.sin(2 * Math.PI * 3 * t)), 20);
+  assert.ok(noise.slice(-10 * 60).every((s) => s === "closed"), "雑音が増えて 10 秒たったら、もう動かない");
+}
+{
+  // 話し声（音節の間が弱い）では、今までどおり、音節の間ごとに口を閉じる
+  const feed = hqFeeder(await loaded("A"));
+  const speech = feed((t) => ((t * 4) % 1 < 0.67 ? 0.15 : 0.01), 10);
+  for (let start = 2 * 60; start < speech.length; start += 15) {
+    assert.ok(speech.slice(start, start + 15).includes("closed"), "音節の間で閉じる: " + start / 60 + " 秒");
+  }
+}
+
+// 19. mouth_track.json の大きさ（width・height。口の位置を調べた動画の大きさ）と、動画の大きさが違う時は、
+//     本体（MotionPNGTuber）と同じく、口の位置を動画の大きさに合わせる（前は、そのまま使い、動画だけを縮めると口がずれていた）。
+//     縦横の比が違う時・動画の方が長い時は、読み込みの知らせに書く
+const drawnPoints = (env) => {
+  env.engine.renderFrame(0);
+  return env.ctx.points.map(([x, y]) => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]);
+};
+// 口の 4 つの点 q0〜q3 を、2 つの三角形（q0 q1 q2・q0 q2 q3）で描く
+const triangles = ([q0, q1, q2, q3]) => [q0, q1, q2, q0, q2, q3];
+const scaled = (sx, sy, quad = QUAD) => triangles(quad.map(([x, y]) => [x * sx, y * sy]));
+for (const [label, track, video, expected, note] of [
+  ["同じ大きさ", goodTrack(), {}, scaled(1, 1), null],
+  ["動画だけ半分に縮めた", goodTrack({ width: 200, height: 200 }), {}, scaled(0.5, 0.5), null],
+  ["大きい動画", goodTrack(), { videoWidth: 300, videoHeight: 300 }, scaled(3, 3), null],
+  ["width・height が無い（前と同じ）", goodTrack({ width: undefined, height: undefined }), {}, scaled(1, 1), null],
+  ["width・height が正しくない（前と同じ）", goodTrack({ width: "x", height: 0 }), {}, scaled(1, 1), null],
+  ["縦横の比が違う", goodTrack({ width: 100, height: 50 }), {}, scaled(1, 2), /mouth_track\.json は 100x50 で、動画と縦横の比が違います/],
+  [
+    "キャリブレーションは、mouth_track.json の座標で当ててから合わせる",
+    goodTrack({ width: 200, height: 200, calibrationApplied: true, calibration: { offset: [6, 0], scale: 1, rotation: 0 } }),
+    {},
+    scaled(0.5, 0.5, QUAD.map(([x, y]) => [x + 6, y])),
+    null,
+  ],
+]) {
+  const env = await loaded("A", { track, video });
+  assert.deepEqual(drawnPoints(env), expected, label);
+  if (note) assert.match(lastStatus(env), note, label);
+  else assert.doesNotMatch(lastStatus(env), /縦横の比/, label);
+}
+{
+  // 動画（2 秒・30fps で 60 フレームぶん）の方が、mouth_track.json より 2 フレーム以上長い時だけ知らせる
+  const frames = (n) => Array.from({ length: n }, () => ({ valid: true, quad: QUAD }));
+  for (const [trackFrames, shown] of [[58, true], [59, false], [60, false], [61, false]]) {
+    const env = await loaded("A", { track: goodTrack({ frames: frames(trackFrames) }), video: { duration: 2 } });
+    assert.match(lastStatus(env), /^読み込み完了/);
+    const pattern = new RegExp(`動画は 60 フレームぶんの長さで、mouth_track\\.json の ${trackFrames} フレームより長いため、動画の終わりの ${60 - trackFrames} フレームほどは`);
+    assert.equal(pattern.test(lastStatus(env)), shown, trackFrames + " フレーム: " + lastStatus(env));
+  }
+  // 長さが分からない動画（ライブなど）では知らせない
+  const env = await loaded("A", { track: goodTrack({ frames: frames(10) }), video: { duration: Infinity } });
+  assert.doesNotMatch(lastStatus(env), /フレームぶんの長さ/);
 }
 
 console.log("lipsync engine checks passed");

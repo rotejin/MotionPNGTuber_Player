@@ -4,8 +4,8 @@
 
 調べること:
 - index.html が読み込むスクリプトとスタイルシートが、リポジトリの中にある（大文字小文字も同じ）
-- ページ（index.html のタグ・インラインのスクリプトとスタイル）・スクリプト（*.js）・スタイルシート（*.css）が、
-  外のサイト（CDN など）から何も読み込まない
+- ページ（index.html のタグ・インラインのスクリプトとスタイル）・スクリプト（*.js・*.mjs）・スタイルシート（*.css）が、
+  外のサイト（CDN など）から何も読み込まない（スクリプトとスタイルシートは、ページから読まない物も、フォルダの中まで調べる）
 - index.html に、外への読み込み・通信をブラウザに止めさせる設定（CSP）がある
 - スクリプトに、文字列をプログラムとして実行する書き方（eval など）がない
 - assets/ のサンプルに、必要なファイルがそろっていて、ほかのファイルやリンクがない
@@ -28,6 +28,11 @@ OPTIONAL_MOUTH = ("half.png", "e.png", "u.png")
 TRACK_KEYS = ("fps", "width", "height", "frames")
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 DOCUMENTS = ("README.md", "CHANGELOG.md", ".github/SECURITY.md", ".github/SUPPORT.md", ".github/CONTRIBUTING.md")
+SCRIPT_EXTENSIONS = (".js", ".mjs")
+STYLE_EXTENSIONS = (".css",)
+# スクリプト・スタイルシートを探す時に見ないフォルダ（ページでは使わない物）。どこにあっても見ない物と、一番上なら見ない物
+NOT_SERVED_ANYWHERE = {".git", ".venv", "venv", "node_modules", "__pycache__"}
+NOT_SERVED_AT_TOP = {".github", "tests", "tools"}
 
 # 外のサイトを指す書き方（http・https・ws・wss・ftp。コメントの中も含めて、厳しめに見る）
 EXTERNAL_SCHEME = re.compile(r"\b(?:https?|wss?|ftp):", re.IGNORECASE)
@@ -226,14 +231,14 @@ class Checker:
         for i, text in enumerate(parser.inline_styles, 1):
             self.check_css(PAGE + " の中のスタイル（%d 個目）" % i, text)
 
-        # リポジトリの一番上の .js・.css は、ページから読んでいなくても調べる（後から足した物も見逃さない）
-        names = sorted(os.listdir(self.root))
-        for name in names:
-            full = os.path.join(self.root, name)
-            if os.path.isfile(full) and name.endswith(".js") and name not in self.scripts:
-                self.scripts.append(name)
-            if os.path.isfile(full) and name.endswith(".css") and name not in self.styles:
-                self.styles.append(name)
+        # .js・.mjs・.css は、ページから読んでいなくても、フォルダの中まで全部調べる（後から足した物や、
+        # audio-worklet.js のように、スクリプトが URL で読む物も見逃さない。前は、リポジトリの一番上の物しか見ていなかった）
+        for relative in self.served_files():
+            extension = os.path.splitext(relative)[1].lower()
+            if extension in SCRIPT_EXTENSIONS and relative not in self.scripts:
+                self.scripts.append(relative)
+            if extension in STYLE_EXTENSIONS and relative not in self.styles:
+                self.styles.append(relative)
         for script in SCRIPTS:
             if script not in self.scripts:
                 self.problem(script + " がありません")
@@ -241,6 +246,16 @@ class Checker:
             self.check_js(script, self.read(script))
         for style in self.styles:
             self.check_css(style, self.read(style))
+
+    def served_files(self):
+        """ページと一緒に置くファイル（検査・ツール・設定のフォルダの物を除く）。リポジトリからの / 区切りのパスで、名前順。"""
+        found = []
+        for folder, dirs, files in os.walk(self.root):
+            at_top = folder == self.root
+            dirs[:] = sorted(d for d in dirs if d not in NOT_SERVED_ANYWHERE and not (at_top and d in NOT_SERVED_AT_TOP))
+            for name in sorted(files):
+                found.append(os.path.relpath(os.path.join(folder, name), self.root).replace(os.sep, "/"))
+        return found
 
     def check_local_reference(self, reference, found):
         reference = reference.split("#", 1)[0].split("?", 1)[0]

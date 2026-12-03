@@ -10,6 +10,7 @@
 - [ ] `python -B -m unittest discover -s tests -p "test_*.py"` が合格した / passes
 - [ ] `node tests/page_script_checks.mjs` が合格した / `node tests/page_script_checks.mjs` passes
 - [ ] `node tests/audio_capture_checks.mjs` が合格した / `node tests/audio_capture_checks.mjs` passes
+- [ ] `node tests/audio_worklet_checks.mjs` が合格した / `node tests/audio_worklet_checks.mjs` passes
 - [ ] `node tests/lipsync_engine_checks.mjs` が合格した / `node tests/lipsync_engine_checks.mjs` passes
 - [ ] プレイヤーを変えた場合、同梱のサンプルで、読み込み・マイク・再生を確かめた / For player changes, tried loading, the microphone and playback with the bundled samples
 - [ ] 外のサイトからの読み込みや、追加のパッケージを足していない / No loads from outside sites and no added packages

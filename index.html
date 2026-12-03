@@ -28,6 +28,7 @@
             <select id="mic-select"></select>
             <button id="mic-start-btn">マイクを開始</button>
             <button id="mic-stop-btn" disabled>マイク停止</button>
+            <div id="mic-status"></div>
             <div class="meter-container">
                 <div id="volume-meter"></div>
             </div>
@@ -84,6 +85,7 @@
         const micSelect = document.getElementById('mic-select');
         const micStartBtn = document.getElementById('mic-start-btn');
         const micStopBtn = document.getElementById('mic-stop-btn');
+        const micStatus = document.getElementById('mic-status');
 
         // ========================================
         // LipsyncEngine初期化
@@ -145,9 +147,18 @@
                 micStartBtn.disabled = isRunning;
                 micStopBtn.disabled = !isRunning;
                 micStartBtn.textContent = isRunning ? 'マイク接続中' : 'マイクを開始';
-                if (!isRunning) {
+                if (isRunning) {
+                    // 始め直せたら、前に切れた時の知らせを消す
+                    micStatus.className = '';
+                    micStatus.textContent = '';
+                } else {
                     engine.resetAudioStats();
                 }
+            },
+            // 使っていたマイクが切れた時（抜けた・許可が取り消された）。配信の画面を止めないよう、alert にはしない
+            onDisconnect: (message) => {
+                micStatus.className = 'error';
+                micStatus.textContent = message;
             },
             onDevicesLoaded: (devices, activeDeviceId) => {
                 // 使っているマイク（まだなら、選んでいたマイク）を、選んだままにする
@@ -175,6 +186,11 @@
         // ========================================
         folderInput.addEventListener('change', (e) => {
             engine.loadFiles(Array.from(e.target.files));
+            // 選んだ後は、選択を空に戻す（選んだファイルは、もう読み始めている）。
+            // ・ファイル選択の画面を「キャンセル」で閉じても、今のキャラクターを外さない
+            //   （Chrome 149 までは、キャンセルで選択が消えて、空の change が来る。空の選択も、選び直しとして前のデータを外すため）
+            // ・同じフォルダを選び直しても、読み込み直せる（Chrome 149 まで・Safari では、同じフォルダを選んでも change が来ない）
+            e.target.value = '';
         });
         sensitivitySlider.addEventListener('input', (e) => {
             const value = parseInt(e.target.value, 10);

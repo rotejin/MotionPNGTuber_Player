@@ -234,6 +234,26 @@ class CheckRepoTest(unittest.TestCase):
         self.assertFinds("lib/extra.js: 外のサイトの URL")
         self.assertFinds("lib/extra.css: 外のサイト")
 
+    def test_files_in_folders_that_the_page_does_not_load(self):
+        # スクリプトが URL で読む物（audio-worklet.js をフォルダに移した時など）も、ページから読まない物として見つける
+        self.write("worklets/analyzer.js", "registerProcessor('x', class {});\nfetch('https://example.com/x');\n")
+        self.write("lib/deep/module.mjs", "export const url = 'wss://example.com/ws';\n")
+        self.write("css/extra.css", "body { background: url(https://example.com/b.png); }\n")
+        self.write("lib/Upper.JS", "eval('1');\n")
+        self.assertFinds("worklets/analyzer.js: 外のサイトの URL")
+        self.assertFinds("lib/deep/module.mjs: 外のサイトの URL")
+        self.assertFinds("css/extra.css: 外のサイト")
+        self.assertFinds("lib/Upper.JS: 文字列をプログラムとして実行")
+
+    def test_folders_that_are_not_served(self):
+        # 検査・ツール・設定のフォルダの物は、ページでは使わないので見ない（どこにあっても見ない物と、一番上なら見ない物）
+        for relative in ("tests/x.js", "tools/x.js", ".github/x.js", ".venv/x.js", "node_modules/p/x.js", "lib/node_modules/p/x.css"):
+            self.write(relative, "fetch('https://example.com/x');\n")
+        self.assertClean()
+        # 一番上でなければ、tests という名前のフォルダでも見る
+        self.write("lib/tests/x.js", "fetch('https://example.com/x');\n")
+        self.assertFinds("lib/tests/x.js: 外のサイトの URL")
+
     def test_comments_with_slashes_are_fine(self):
         self.append("lipsync.js", "\n// コメント // example.com の話\nconst half = 1 / 2; // 割り算\n")
         self.assertClean()

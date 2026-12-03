@@ -53,6 +53,17 @@ input[type="file"] {
     color: #f44336;
 }
 
+/* マイクが切れた時の知らせ（無い時は場所を取らない） */
+#mic-status {
+    margin-top: 10px;
+    font-size: 0.9rem;
+    color: #f44336;
+}
+
+#mic-status:empty {
+    display: none;
+}
+
 select {
     padding: 8px 12px;
     border-radius: 5px;
