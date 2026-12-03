@@ -7,6 +7,10 @@ All notable changes to this project are recorded here.
 
 ### 修正 / Fixed
 
+- `tools/check_repo.py` が、`mouth_track.json` の `NaN`・`Infinity`・`-Infinity` を通していた。Python の `json` は、これらを既定で書き、読みもするが、JSON の値ではない。プレイヤー（`JSON.parse`）は、1 つでもあるとファイル全体を読めず、キャラクターを読み込めない。今は、どこにあっても「JSON として読めません」と知らせる（型を調べない、知らない項目や口を出さないフレームの中でも）。
+
+`tools/check_repo.py` accepted `NaN`, `Infinity` and `-Infinity` in `mouth_track.json`. Python's `json` writes and reads them by default, but they are not JSON values, and the player (`JSON.parse`) cannot read a file that contains any of them, so the character fails to load. They are now reported as not readable as JSON wherever they appear, including unknown keys and frames without a mouth.
+
 - 「マイクを開始」を、マイクの許可を待つ間などにもう一度押すと、マイクを 2 本取り、1 本目が「マイク停止」でも止まらず録音が続いていた。今は、始めている途中の 2 回目は何もしない（押した時点でボタンも無効にする）。始めている途中で `stop()` を呼んだ時も、マイクを残さない。
 - 話している途中で「マイク停止」を押すと、口が開いたままになっていた。今は口を閉じる。
 - マイクの開始・停止の検査（`tests/audio_capture_checks.mjs`、node だけで動きます）を足し、GitHub Actions でも走らせる。
